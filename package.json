@@ -5,6 +5,14 @@
   "license": "MIT",
   "description": "Turn Git releases into genuine, evidence-backed product demo videos and marketing assets using local release analysis and Hyperframes.",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vgonisetti/ShipShow.git"
+  },
+  "bugs": {
+    "url": "https://github.com/vgonisetti/ShipShow/issues"
+  },
+  "homepage": "https://github.com/vgonisetti/ShipShow#readme",
   "files": [
     "bin",
     "scripts",

@@ -103,12 +103,20 @@ test("CLI doctor --json produces valid parseable JSON", () => {
 });
 
 test("CLI subcommands respond to --help", () => {
-  const subcommands = ["analyze", "ingest", "plan", "render", "approve"];
+  const subcommands = ["analyze", "ingest", "plan", "render", "approve", "doctor", "rotate-key", "map-release"];
   for (const cmd of subcommands) {
     const res = spawnSync(process.execPath, [CLI_PATH, cmd, "--help"], { encoding: "utf8" });
     assert.equal(res.status, 0, `Command ${cmd} --help should exit with 0`);
     assert.ok(res.stdout.length > 0);
   }
+});
+
+test("CLI doctor --help prints usage and exits with 0 without running diagnostics", () => {
+  const res = spawnSync(process.execPath, [CLI_PATH, "doctor", "--help"], { encoding: "utf8" });
+  assert.equal(res.status, 0);
+  assert.match(res.stdout, /Usage: shipshow doctor \[options\]/);
+  assert.match(res.stdout, /--json/);
+  assert.doesNotMatch(res.stdout, /ShipShow Environment Doctor/);
 });
 
 test("CLI approve validates arguments and file existence", () => {

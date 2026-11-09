@@ -486,7 +486,23 @@ export function formatDoctorReport(results) {
   return lines.join("\n");
 }
 
+export const DOCTOR_USAGE = `Usage: shipshow doctor [options]
+
+Inspect local system dependencies, disk health, schemas, and media tools,
+reporting actionable diagnostics for ShipShow.
+
+Options:
+  --json                 Output diagnostic report as structured JSON
+  --project-root <path>  Target project directory to inspect (default: current project)
+  --help, -h             Show this help message
+`;
+
 export function main(argv = process.argv.slice(2)) {
+  if (argv.includes("--help") || argv.includes("-h")) {
+    process.stdout.write(DOCTOR_USAGE);
+    return 0;
+  }
+
   const isJson = argv.includes("--json");
   let projectRoot = DEFAULT_PROJECT_ROOT;
 
