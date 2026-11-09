@@ -157,6 +157,7 @@ test("Scenario 4: Changed or tampered evidence file fails closed with hash misma
   const dir = makeTempDir("phase11-sc4-");
   try {
     const sb = readFixture("scenario_4_tampered_evidence_changed.json");
+    sb.review_summary.approval_signature = computeApprovalSignature(sb);
     const sbPath = path.join(dir, "storyboard.json");
     const manifestPath = path.join(dir, "manifest.json");
 
