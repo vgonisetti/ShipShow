@@ -1,5 +1,7 @@
 # ShipShow: Evidence-Backed Release Marketing Videos
 
+[![ShipShow CI](https://github.com/vgonisetti/ShipShow/actions/workflows/ci.yml/badge.svg)](https://github.com/vgonisetti/ShipShow/actions/workflows/ci.yml)
+
 ShipShow is an independently maintained, open-source developer tool derived from BRAG (`latent-spaces/brag`).
 
 ShipShow transforms Git software releases into verified, evidence-backed product demo videos and marketing assets. Unlike generic AI video generators, ShipShow binds video scenes to **real Git commits**, **verified application screenshots or recordings**, and **evidence-grounded architecture diagrams**, enforcing human review and cryptographic evidence verification before video rendering.
