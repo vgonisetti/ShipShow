@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evidence manifest",
+  "description": "Output of scripts/evidence/ingest.mjs. Structured manifest representing genuine product evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tool",
+    "evidence_root",
+    "items",
+    "totals",
+    "warnings"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^1\\.\\d+\\.\\d+$" },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "evidence_root": { "type": "string" },
+    "items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/evidenceItem" }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_files",
+        "valid_items",
+        "duplicate_items",
+        "images",
+        "videos",
+        "total_bytes"
+      ],
+      "properties": {
+        "total_files": { "$ref": "#/$defs/count" },
+        "valid_items": { "$ref": "#/$defs/count" },
+        "duplicate_items": { "$ref": "#/$defs/count" },
+        "images": { "$ref": "#/$defs/count" },
+        "videos": { "$ref": "#/$defs/count" },
+        "total_bytes": { "$ref": "#/$defs/count" }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "severity", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "severity": { "enum": ["info", "warning"] },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "mediaType": { "enum": ["image", "video"] },
+    "fileFormat": { "enum": ["png", "jpeg", "webp", "mp4", "webm"] },
+    "reviewStatus": { "enum": ["unreviewed", "approved", "rejected"] },
+    "releaseLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "candidate_feature_id": { "type": "string", "pattern": "^cf-\\d+$" },
+        "commit_shas": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" }
+        },
+        "file_paths": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "evidenceItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "path",
+        "media_type",
+        "format",
+        "size_bytes",
+        "sha256",
+        "review_status",
+        "contains_sensitive_data_reviewed",
+        "width",
+        "height",
+        "duration_seconds",
+        "is_duplicate",
+        "duplicate_of"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^ev-\\d+$" },
+        "path": { "type": "string" },
+        "media_type": { "$ref": "#/$defs/mediaType" },
+        "format": { "$ref": "#/$defs/fileFormat" },
+        "size_bytes": { "$ref": "#/$defs/count" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "review_status": { "$ref": "#/$defs/reviewStatus" },
+        "contains_sensitive_data_reviewed": { "type": "boolean" },
+        "width": { "type": ["integer", "null"], "minimum": 1 },
+        "height": { "type": ["integer", "null"], "minimum": 1 },
+        "duration_seconds": { "type": ["number", "null"], "minimum": 0 },
+        "is_duplicate": { "type": "boolean" },
+        "duplicate_of": { "type": ["string", "null"] },
+        "description": { "type": "string" },
+        "related_release": { "$ref": "#/$defs/releaseLink" }
+      }
+    }
+  }
+}

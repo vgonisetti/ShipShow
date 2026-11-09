@@ -1,0 +1,384 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Storyboard",
+  "description": "Structured, evidence-backed storyboard connecting release candidate features with genuine product evidence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tool",
+    "metadata",
+    "review_summary",
+    "scenes",
+    "unresolved_items",
+    "warnings"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^1\\.\\d+\\.\\d+$" },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "target_duration_seconds",
+        "estimated_duration_seconds",
+        "tone",
+        "format",
+        "brand"
+      ],
+      "properties": {
+        "title": { "type": "string" },
+        "target_duration_seconds": { "type": "number", "minimum": 1 },
+        "estimated_duration_seconds": { "type": "number", "minimum": 0 },
+        "tone": { "type": "string" },
+        "format": { "enum": ["16:9", "9:16", "1:1"] },
+        "brand": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "primary_color", "accent_color", "font"],
+          "properties": {
+            "name": { "type": "string" },
+            "primary_color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+            "accent_color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+            "font": { "type": "string" }
+          }
+        },
+        "layout_template": {
+          "enum": ["mobile_portrait", "desktop_landscape", "browser_window", "frameless"]
+        },
+        "timing_policy": {
+          "enum": ["warn", "expand", "strict"]
+        },
+        "sources": {
+          "type": "object",
+          "description": "Relative paths or identifiers for source manifests and architecture graphs.",
+          "additionalProperties": true
+        }
+      }
+    },
+    "review_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "render_ready",
+        "total_scenes",
+        "scenes_with_evidence",
+        "unresolved_evidence_count",
+        "unsupported_claims_count",
+        "approval_blockers"
+      ],
+      "properties": {
+        "status": { "enum": ["pending_review", "approved", "rejected"] },
+        "render_ready": { "type": "boolean" },
+        "total_scenes": { "$ref": "#/$defs/count" },
+        "scenes_with_evidence": { "$ref": "#/$defs/count" },
+        "unresolved_evidence_count": { "$ref": "#/$defs/count" },
+        "unsupported_claims_count": { "$ref": "#/$defs/count" },
+        "approval_blockers": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "approval_signature": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "Cryptographic HMAC-SHA256 authorization seal of canonical storyboard content generated with a private local signing key during approval."
+        },
+        "reviewed_at": {
+          "type": "string",
+          "description": "ISO timestamp when the storyboard was reviewed and approved."
+        }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/scene" }
+    },
+    "unresolved_items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/unresolvedItem" }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "severity", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "severity": { "enum": ["info", "warning"] },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["candidate_feature_id", "title", "reason"],
+        "properties": {
+          "candidate_feature_id": { "type": "string", "pattern": "^cf-\\d+$" },
+          "title": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "scenePurpose": {
+      "enum": [
+        "hook",
+        "feature_reveal",
+        "feature_proof",
+        "workflow_highlight",
+        "summary_outro"
+      ]
+    },
+    "visualSource": {
+      "enum": [
+        "genuine_evidence",
+        "recreated_ui",
+        "motion_graphic",
+        "text_card",
+        "animated_diagram"
+      ]
+    },
+    "relationType": {
+      "enum": [
+        "explicit_match",
+        "supporting_signal",
+        "unverified"
+      ]
+    },
+    "evidenceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["evidence_id", "path", "sha256", "relation_type"],
+      "properties": {
+        "evidence_id": { "type": "string", "pattern": "^ev-\\d+$" },
+        "path": { "type": "string" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "relation_type": { "$ref": "#/$defs/relationType" }
+      }
+    },
+    "relatedFeature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_feature_id", "title", "commit_shas"],
+      "properties": {
+        "candidate_feature_id": { "type": "string", "pattern": "^cf-\\d+$" },
+        "title": { "type": "string" },
+        "capability": { "type": "string" },
+        "commit_shas": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/sha" }
+        }
+      }
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim_id", "text", "source_type", "source_ref", "is_grounded"],
+      "properties": {
+        "claim_id": { "type": "string", "pattern": "^claim-\\d+$" },
+        "text": { "type": "string" },
+        "source_type": { "enum": ["release_commit", "user_brief", "creative_copy"] },
+        "source_ref": { "type": "string" },
+        "is_grounded": { "type": "boolean" }
+      }
+    },
+    "creativeProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "headline",
+        "on_screen_text",
+        "voiceover_suggestion",
+        "visual_treatment",
+        "motion_style"
+      ],
+      "properties": {
+        "headline": { "type": "string" },
+        "on_screen_text": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "voiceover_suggestion": { "type": ["string", "null"] },
+        "visual_treatment": { "type": "string" },
+        "motion_style": { "type": "string" }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "purpose",
+        "suggested_duration_seconds",
+        "visual_source",
+        "evidence_refs",
+        "related_features",
+        "claims",
+        "creative_proposal",
+        "evidence_sufficiency",
+        "scene_review_status"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^scene-\\d+$" },
+        "purpose": { "$ref": "#/$defs/scenePurpose" },
+        "suggested_duration_seconds": { "type": "number", "minimum": 0.5 },
+        "visual_source": { "$ref": "#/$defs/visualSource" },
+        "evidence_refs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/evidenceRef" }
+        },
+        "related_features": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/relatedFeature" }
+        },
+        "claims": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/claim" }
+        },
+        "creative_proposal": { "$ref": "#/$defs/creativeProposal" },
+        "presentation": { "$ref": "#/$defs/scenePresentation" },
+        "motion_scene": {
+          "type": "object",
+          "description": "Declarative motion scene descriptor for animated_diagram visual source. References motion-scene.schema.json v1.0.0 structure.",
+          "additionalProperties": true
+        },
+        "timing": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "estimated_speech_seconds": { "type": "number", "minimum": 0 },
+            "intro_padding_seconds": { "type": "number", "minimum": 0 },
+            "outro_padding_seconds": { "type": "number", "minimum": 0 },
+            "speech_fits": { "type": "boolean" }
+          }
+        },
+        "evidence_sufficiency": { "enum": ["sufficient", "insufficient", "not_required"] },
+        "scene_review_status": { "enum": ["approved", "pending_review", "flagged"] }
+      }
+    },
+    "unresolvedItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item_id", "type", "message", "scene_id"],
+      "properties": {
+        "item_id": { "type": "string", "pattern": "^unres-\\d+$" },
+        "type": { "enum": ["missing_evidence", "unsupported_claim", "ambiguous_match"] },
+        "message": { "type": "string" },
+        "scene_id": { "type": ["string", "null"] }
+      }
+    },
+    "layoutTemplate": {
+      "enum": [
+        "mobile_portrait",
+        "desktop_landscape",
+        "browser_window",
+        "frameless"
+      ]
+    },
+    "coordinateSpace": {
+      "enum": [
+        "container_pixels",
+        "percent"
+      ]
+    },
+    "motionType": {
+      "enum": [
+        "static",
+        "scroll",
+        "swipe",
+        "zoom",
+        "drift"
+      ]
+    },
+    "scenePresentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layout_template": { "$ref": "#/$defs/layoutTemplate" },
+        "motion": { "$ref": "#/$defs/motionConfig" },
+        "masks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/visualMask" }
+        },
+        "highlights": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/visualHighlight" }
+        },
+        "badge_text": { "type": "string" },
+        "headline_override": { "type": "string" },
+        "subtext_override": { "type": "string" },
+        "cta_text": { "type": "string" }
+      }
+    },
+    "motionConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "$ref": "#/$defs/motionType" },
+        "direction": { "enum": ["vertical", "horizontal"] },
+        "start_offset_px": { "type": "number" },
+        "end_offset_px": { "type": "number" },
+        "start_scale": { "type": "number", "minimum": 0 },
+        "end_scale": { "type": "number", "minimum": 0 },
+        "origin_x_percent": { "type": "number", "minimum": 0 },
+        "origin_y_percent": { "type": "number", "minimum": 0 },
+        "duration_seconds": { "type": "number", "minimum": 0 },
+        "swipe_secondary_evidence_id": { "type": "string" }
+      }
+    },
+    "visualMask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "x", "y", "width", "height"],
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "coordinate_space": { "$ref": "#/$defs/coordinateSpace" },
+        "x": { "type": "number", "minimum": 0 },
+        "y": { "type": "number", "minimum": 0 },
+        "width": { "type": "number", "minimum": 1 },
+        "height": { "type": "number", "minimum": 1 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$" },
+        "border_radius": { "type": "number", "minimum": 0 },
+        "track_with_motion": { "type": "boolean" }
+      }
+    },
+    "visualHighlight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "x", "y", "width", "height"],
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "enum": ["halo", "glow", "pulse", "border"] },
+        "coordinate_space": { "$ref": "#/$defs/coordinateSpace" },
+        "x": { "type": "number", "minimum": 0 },
+        "y": { "type": "number", "minimum": 0 },
+        "width": { "type": "number", "minimum": 1 },
+        "height": { "type": "number", "minimum": 1 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$" },
+        "border_radius": { "type": "number", "minimum": 0 },
+        "start_time_ratio": { "type": "number", "minimum": 0 },
+        "track_with_motion": { "type": "boolean" }
+      }
+    }
+  }
+}

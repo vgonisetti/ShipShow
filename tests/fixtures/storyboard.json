@@ -1,0 +1,108 @@
+{
+  "schema_version": "1.0.0",
+  "tool": {
+    "name": "storyboard-planner",
+    "version": "0.1.0"
+  },
+  "metadata": {
+    "title": "Smoke Test Release",
+    "target_duration_seconds": 6,
+    "estimated_duration_seconds": 6,
+    "tone": "clean and modern",
+    "format": "16:9",
+    "brand": {
+      "name": "ShipShow",
+      "primary_color": "#4F46E5",
+      "accent_color": "#06B6D4",
+      "font": "system-ui, sans-serif"
+    }
+  },
+  "review_summary": {
+    "status": "approved",
+    "render_ready": true,
+    "total_scenes": 2,
+    "scenes_with_evidence": 1,
+    "unresolved_evidence_count": 0,
+    "unsupported_claims_count": 0,
+    "approval_blockers": [],
+    "approval_signature": "90beebbaaaf6ab2378b124b192c00ea019f2d9980c844673302aa9a7e6964141",
+    "reviewed_at": "2026-10-18T12:00:00.000Z"
+  },
+  "scenes": [
+    {
+      "id": "scene-1",
+      "purpose": "hook",
+      "suggested_duration_seconds": 2.5,
+      "visual_source": "motion_graphic",
+      "evidence_refs": [],
+      "related_features": [],
+      "claims": [
+        {
+          "claim_id": "claim-1",
+          "text": "Smoke Test Release",
+          "source_type": "user_brief",
+          "source_ref": "brief.title",
+          "is_grounded": true
+        }
+      ],
+      "creative_proposal": {
+        "headline": "Smoke Test Release",
+        "on_screen_text": [
+          "Smoke Test Release",
+          "Verified product highlights"
+        ],
+        "voiceover_suggestion": "Introducing our latest verified release.",
+        "visual_treatment": "Bold title screen with gradient typography",
+        "motion_style": "Smooth fade and subtle scale"
+      },
+      "evidence_sufficiency": "not_required",
+      "scene_review_status": "approved"
+    },
+    {
+      "id": "scene-2",
+      "purpose": "feature_proof",
+      "suggested_duration_seconds": 3.5,
+      "visual_source": "genuine_evidence",
+      "evidence_refs": [
+        {
+          "evidence_id": "ev-1",
+          "path": "export.png",
+          "sha256": "fc3da64cba3d24fadfc3ccbb9dca0681bc2a08498b272591fe18ffa2c3855303",
+          "relation_type": "explicit_match"
+        }
+      ],
+      "related_features": [
+        {
+          "candidate_feature_id": "cf-1",
+          "title": "Add Export Feature",
+          "commit_shas": [
+            "0123456789abcdef0123456789abcdef01234567"
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "claim_id": "claim-2",
+          "text": "Add Export Feature",
+          "source_type": "release_commit",
+          "source_ref": "0123456789abcdef0123456789abcdef01234567",
+          "is_grounded": true
+        }
+      ],
+      "creative_proposal": {
+        "headline": "One-Click Export",
+        "on_screen_text": [
+          "One-Click Export",
+          "Verified interface capture"
+        ],
+        "voiceover_suggestion": "Export your project data in a single click.",
+        "visual_treatment": "Crisp browser frame displaying genuine application screenshot",
+        "motion_style": "Slow subtle pan across user interface"
+      },
+      "evidence_sufficiency": "sufficient",
+      "scene_review_status": "approved"
+    }
+  ],
+  "unresolved_items": [],
+  "warnings": []
+}

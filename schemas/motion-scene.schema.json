@@ -1,0 +1,364 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Motion Scene",
+  "description": "Versioned schema for a declarative SVG motion-graphics scene in ShipShow Phase 10.0.",
+  "$comment": "schema_version 1.0.0 — extend via additive fields only",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["canvas", "nodes"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$",
+      "description": "Schema version for the motion scene descriptor.",
+      "default": "1.0.0"
+    },
+    "duration": {
+      "type": "number",
+      "minimum": 0.5,
+      "description": "Total animation duration in seconds. Must not exceed the parent scene's suggested_duration_seconds."
+    },
+    "title": {
+      "type": "string",
+      "description": "Large title text rendered in the scene (optional — scenes may be label-only)."
+    },
+    "subtitle": {
+      "type": "string",
+      "description": "Smaller subtitle text rendered below the title."
+    },
+    "title_y": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Y position override for the title text (canvas pixels)."
+    },
+    "title_color": {
+      "type": "string",
+      "description": "CSS color override for the title text. Defaults to a gradient."
+    },
+    "show_header": {
+      "type": "boolean",
+      "description": "If false, suppress the scene headline/subtext overlay over the SVG.",
+      "default": false
+    },
+    "background": {
+      "type": "string",
+      "description": "CSS background color or value for the entire scene canvas."
+    },
+    "background_decorations": {
+      "type": "boolean",
+      "description": "If false, suppress ambient glow background decorations.",
+      "default": true
+    },
+    "canvas": { "$ref": "#/$defs/canvas" },
+    "theme": { "$ref": "#/$defs/theme" },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/motionNode" },
+      "description": "Ordered list of diagram nodes. IDs must be unique."
+    },
+    "edges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/motionEdge" },
+      "description": "Directed connections between nodes."
+    },
+    "animation_sequence": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/animationStep" },
+      "description": "Ordered list of animation steps. Times are absolute (seconds from scene start)."
+    }
+  },
+  "$defs": {
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Canvas width in pixels (e.g. 1920 for 16:9, 1080 for 9:16)."
+        },
+        "height": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Canvas height in pixels (e.g. 1080 for 16:9, 1920 for 9:16)."
+        },
+        "background": {
+          "type": "string",
+          "description": "CSS background color for the canvas."
+        }
+      }
+    },
+    "theme": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Visual theme overrides for the motion scene.",
+      "properties": {
+        "background": { "type": "string" },
+        "surface": { "type": "string" },
+        "surface2": { "type": "string" },
+        "border": { "type": "string" },
+        "text_primary": { "type": "string" },
+        "text_secondary": { "type": "string" },
+        "accent": { "type": "string" },
+        "accent2": { "type": "string" },
+        "accent3": { "type": "string" },
+        "node_fill": { "type": "string" },
+        "node_stroke": { "type": "string" },
+        "edge_stroke": { "type": "string" },
+        "flow_fill": { "type": "string" },
+        "font_family": { "type": "string" },
+        "font_size_title": { "type": "number", "minimum": 1 },
+        "font_size_subtitle": { "type": "number", "minimum": 1 },
+        "font_size_node_label": { "type": "number", "minimum": 1 },
+        "font_size_callout": { "type": "number", "minimum": 1 }
+      }
+    },
+    "nodeShape": {
+      "enum": ["rect", "rounded", "pill", "circle", "diamond"],
+      "description": "Shape of the node bounding box."
+    },
+    "motionNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "x", "y", "width", "height"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable unique identifier for this node."
+        },
+        "label": {
+          "type": "string",
+          "description": "Text label displayed inside the node. Use \\n for multi-line."
+        },
+        "sublabel": {
+          "type": "string",
+          "description": "Secondary label displayed below the main label in smaller text."
+        },
+        "shape": { "$ref": "#/$defs/nodeShape" },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Left edge of the node bounding box in canvas pixels."
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Top edge of the node bounding box in canvas pixels."
+        },
+        "width": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Width of the node bounding box in canvas pixels."
+        },
+        "height": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Height of the node bounding box in canvas pixels."
+        },
+        "fill": {
+          "type": "string",
+          "description": "CSS fill color override for the node background."
+        },
+        "stroke": {
+          "type": "string",
+          "description": "CSS stroke color override for the node border."
+        },
+        "stroke_width": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stroke width in pixels."
+        },
+        "label_color": {
+          "type": "string",
+          "description": "CSS color override for the node label text."
+        },
+        "font_size": {
+          "type": "number",
+          "minimum": 1
+        },
+        "font_weight": {
+          "type": ["number", "string"],
+          "description": "Font weight for the node label (e.g. 600, 700, 'bold')."
+        },
+        "icon": {
+          "type": "string",
+          "enum": ["web", "api", "database", "worker", "mobile", "cloud", "monitor", "shield", "chart", "gear"],
+          "description": "Icon identifier rendered inside the node."
+        },
+        "icon_color": {
+          "type": "string",
+          "description": "CSS color for the icon glyph."
+        },
+        "icon_only": {
+          "type": "boolean",
+          "description": "If true, centers the icon instead of offsetting it above the label."
+        }
+      }
+    },
+    "motionEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "source", "target"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable unique identifier for this edge."
+        },
+        "source": {
+          "type": "string",
+          "description": "ID of the source node."
+        },
+        "target": {
+          "type": "string",
+          "description": "ID of the target node."
+        },
+        "label": {
+          "type": "string",
+          "description": "Optional label to render along the edge midpoint."
+        },
+        "curved": {
+          "type": "boolean",
+          "description": "If true (default), renders the edge as a cubic bezier curve.",
+          "default": true
+        },
+        "arrow": {
+          "type": "boolean",
+          "description": "If true (default), renders an arrowhead at the target end.",
+          "default": true
+        },
+        "dashed": {
+          "type": "boolean",
+          "description": "If true, renders the edge with a dashed stroke.",
+          "default": false
+        },
+        "dash_array": {
+          "type": "string",
+          "description": "SVG stroke-dasharray value (e.g. '8,4'). Only used if dashed is true."
+        },
+        "color": {
+          "type": "string",
+          "description": "CSS color override for the edge stroke."
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0.5,
+          "description": "Stroke width in pixels."
+        }
+      }
+    },
+    "animationType": {
+      "enum": [
+        "fade_in",
+        "scale_in",
+        "draw_edge",
+        "flow_indicator",
+        "node_highlight",
+        "title_reveal",
+        "callout_appear",
+        "fade_out"
+      ]
+    },
+    "easingType": {
+      "enum": ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "spring"]
+    },
+    "animationStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "start_time", "duration"],
+      "properties": {
+        "type": { "$ref": "#/$defs/animationType" },
+        "start_time": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Absolute start time in seconds from scene start."
+        },
+        "duration": {
+          "type": "number",
+          "minimum": 0.1,
+          "description": "Duration of this animation step in seconds."
+        },
+        "easing": { "$ref": "#/$defs/easingType" },
+        "node_id": {
+          "type": "string",
+          "description": "Target node ID (for node-level animations)."
+        },
+        "edge_id": {
+          "type": "string",
+          "description": "Target edge ID (for edge-level animations)."
+        },
+        "target_id": {
+          "type": "string",
+          "description": "Target ID for callout, title, or generic element."
+        },
+        "color": {
+          "type": "string",
+          "description": "Color override for this animation step."
+        },
+        "text": {
+          "type": "string",
+          "description": "Text content for callout_appear steps."
+        },
+        "x": {
+          "type": "number",
+          "description": "X center position for callout in canvas pixels."
+        },
+        "y": {
+          "type": "number",
+          "description": "Y center position for callout in canvas pixels."
+        },
+        "width": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Width of the callout box."
+        },
+        "box_height": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Height of the callout box."
+        },
+        "background": {
+          "type": "string",
+          "description": "Background color/value for the callout box."
+        },
+        "border_color": {
+          "type": "string",
+          "description": "Border color for the callout box."
+        },
+        "font_size": {
+          "type": "number",
+          "minimum": 1
+        },
+        "text_color": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of flow indicator instances (for flow_indicator type)."
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 1,
+          "description": "Radius of the flow indicator circle in pixels."
+        },
+        "return_flow": {
+          "type": "boolean",
+          "description": "If true, also animates a return-flow indicator from target back to source."
+        },
+        "return_color": {
+          "type": "string",
+          "description": "Color for the return-flow indicator."
+        },
+        "return_duration": {
+          "type": "number",
+          "minimum": 0.1,
+          "description": "Duration of the return-flow indicator animation in seconds."
+        }
+      }
+    }
+  }
+}

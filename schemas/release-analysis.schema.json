@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Release analysis",
+  "description": "Output of scripts/release/analyze.mjs. Free-text fields (paths, subjects, bodies, titles) come from the analyzed repository and are UNTRUSTED input for any consumer.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "tool", "repository", "range", "commits", "files", "totals", "areas", "candidate_features", "excluded", "warnings", "limitations"],
+  "properties": {
+    "schema_version": { "type": "string", "pattern": "^1\\.\\d+\\.\\d+$" },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": { "name": { "type": "string" }, "version": { "type": "string" } }
+    },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shallow"],
+      "properties": { "shallow": { "type": "boolean" } }
+    },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "base_sha", "from_is_ancestor_of_to", "commit_count", "commits_included", "complete"],
+      "properties": {
+        "from": { "$ref": "#/$defs/refInfo" },
+        "to": { "$ref": "#/$defs/refInfo" },
+        "base_sha": { "oneOf": [{ "$ref": "#/$defs/sha" }, { "type": "null" }] },
+        "from_is_ancestor_of_to": { "type": ["boolean", "null"] },
+        "commit_count": { "$ref": "#/$defs/count" },
+        "commits_included": { "$ref": "#/$defs/count" },
+        "complete": { "type": "boolean" }
+      }
+    },
+    "commits": { "type": "array", "items": { "$ref": "#/$defs/commit" } },
+    "files": { "type": "array", "items": { "$ref": "#/$defs/file" } },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files_changed", "insertions", "deletions", "binary_files", "by_status", "by_category"],
+      "properties": {
+        "files_changed": { "$ref": "#/$defs/count" },
+        "insertions": { "$ref": "#/$defs/count" },
+        "deletions": { "$ref": "#/$defs/count" },
+        "binary_files": { "$ref": "#/$defs/count" },
+        "by_status": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["added", "modified", "deleted", "renamed", "copied", "type_changed"],
+          "properties": {
+            "added": { "$ref": "#/$defs/count" },
+            "modified": { "$ref": "#/$defs/count" },
+            "deleted": { "$ref": "#/$defs/count" },
+            "renamed": { "$ref": "#/$defs/count" },
+            "copied": { "$ref": "#/$defs/count" },
+            "type_changed": { "$ref": "#/$defs/count" }
+          }
+        },
+        "by_category": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["source", "test", "docs", "config", "ci", "asset", "lockfile", "generated", "other"],
+          "properties": {
+            "source": { "$ref": "#/$defs/count" },
+            "test": { "$ref": "#/$defs/count" },
+            "docs": { "$ref": "#/$defs/count" },
+            "config": { "$ref": "#/$defs/count" },
+            "ci": { "$ref": "#/$defs/count" },
+            "asset": { "$ref": "#/$defs/count" },
+            "lockfile": { "$ref": "#/$defs/count" },
+            "generated": { "$ref": "#/$defs/count" },
+            "other": { "$ref": "#/$defs/count" }
+          }
+        }
+      }
+    },
+    "areas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["area", "files", "insertions", "deletions"],
+        "properties": {
+          "area": { "type": "string" },
+          "files": { "$ref": "#/$defs/count" },
+          "insertions": { "$ref": "#/$defs/count" },
+          "deletions": { "$ref": "#/$defs/count" }
+        }
+      }
+    },
+    "candidate_features": { "type": "array", "items": { "$ref": "#/$defs/candidate" } },
+    "excluded": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sensitive_paths"],
+      "properties": { "sensitive_paths": { "$ref": "#/$defs/count" } }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "severity", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "severity": { "enum": ["info", "warning"] },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "limitations": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" },
+    "count": { "type": "integer", "minimum": 0 },
+    "category": { "enum": ["source", "test", "docs", "config", "ci", "asset", "lockfile", "generated", "other"] },
+    "status": { "enum": ["added", "modified", "deleted", "renamed", "copied", "type_changed"] },
+    "refInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "sha"],
+      "properties": { "input": { "type": "string" }, "sha": { "$ref": "#/$defs/sha" } }
+    },
+    "commit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha", "parents", "is_merge", "authored_at", "subject", "body", "classification", "conventional_type", "pr_refs", "files_available", "files"],
+      "properties": {
+        "sha": { "$ref": "#/$defs/sha" },
+        "parents": { "type": "array", "items": { "$ref": "#/$defs/sha" } },
+        "is_merge": { "type": "boolean" },
+        "authored_at": { "type": "string", "minLength": 1 },
+        "subject": { "type": "string" },
+        "body": { "type": "string" },
+        "classification": { "enum": ["feature", "fix", "docs", "test", "chore", "refactor", "perf", "merge", "other"] },
+        "conventional_type": { "type": ["string", "null"] },
+        "pr_refs": { "type": "array", "items": { "$ref": "#/$defs/count" } },
+        "files_available": { "type": "boolean" },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "old_path", "status", "category"],
+            "properties": {
+              "path": { "type": "string" },
+              "old_path": { "type": ["string", "null"] },
+              "status": { "$ref": "#/$defs/status" },
+              "category": { "$ref": "#/$defs/category" }
+            }
+          }
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "old_path", "status", "similarity", "binary", "insertions", "deletions", "old_mode", "new_mode", "is_symlink", "is_submodule", "category", "area"],
+      "properties": {
+        "path": { "type": "string" },
+        "old_path": { "type": ["string", "null"] },
+        "status": { "$ref": "#/$defs/status" },
+        "similarity": { "type": ["integer", "null"], "minimum": 0 },
+        "binary": { "type": "boolean" },
+        "insertions": { "type": ["integer", "null"], "minimum": 0 },
+        "deletions": { "type": ["integer", "null"], "minimum": 0 },
+        "old_mode": { "type": "string", "pattern": "^[0-7]{6}$" },
+        "new_mode": { "type": "string", "pattern": "^[0-7]{6}$" },
+        "is_symlink": { "type": "boolean" },
+        "is_submodule": { "type": "boolean" },
+        "category": { "$ref": "#/$defs/category" },
+        "area": { "type": "string" }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "confidence", "reasons", "commit_shas", "paths", "paths_truncated", "pr_refs"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^cf-\\d+$" },
+        "title": { "type": "string" },
+        "confidence": { "enum": ["high", "medium", "low"] },
+        "reasons": { "type": "array", "items": { "enum": ["conventional_commit_feat", "subject_keyword_feature", "added_source_file", "touches_source_files"] } },
+        "commit_shas": { "type": "array", "items": { "$ref": "#/$defs/sha" } },
+        "paths": { "type": "array", "items": { "type": "string" } },
+        "paths_truncated": { "type": "boolean" },
+        "pr_refs": { "type": "array", "items": { "$ref": "#/$defs/count" } }
+      }
+    }
+  }
+}

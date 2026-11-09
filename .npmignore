@@ -1,0 +1,10 @@
+# Python caches and bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Temporary and test artifacts
+*.log
+.DS_Store
+Thumbs.db
+Desktop.ini

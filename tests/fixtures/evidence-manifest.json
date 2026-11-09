@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0.0",
+  "tool": {
+    "name": "evidence-ingester",
+    "version": "0.1.0"
+  },
+  "evidence_root": "evidence",
+  "items": [
+    {
+      "id": "ev-1",
+      "path": "export.png",
+      "media_type": "image",
+      "format": "png",
+      "size_bytes": 4352,
+      "sha256": "fc3da64cba3d24fadfc3ccbb9dca0681bc2a08498b272591fe18ffa2c3855303",
+      "review_status": "unreviewed",
+      "contains_sensitive_data_reviewed": false,
+      "width": 1280,
+      "height": 720,
+      "duration_seconds": null,
+      "is_duplicate": false,
+      "duplicate_of": null
+    }
+  ],
+  "totals": {
+    "total_files": 1,
+    "valid_items": 1,
+    "duplicate_items": 0,
+    "images": 1,
+    "videos": 0,
+    "total_bytes": 4352
+  },
+  "warnings": []
+}

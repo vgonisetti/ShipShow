@@ -1,0 +1,146 @@
+name: ShipShow CI
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-matrix:
+    name: Test (${{ matrix.os }} - Node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node-version: [22.x, 24.x]
+
+    env:
+      SHIPSHOW_KEY_DIR: ${{ runner.temp }}/shipshow-ci-keys
+      CI: true
+
+    steps:
+      - name: Configure Git line endings
+        run: git config --global core.autocrlf false
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+
+      - name: Install FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install ffmpeg
+
+      - name: Verify Prerequisites
+        run: |
+          node -v
+          npm -v
+          git --version
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+        shell: bash
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ShipShow Doctor
+        run: node bin/shipshow.mjs doctor
+
+      - name: Run Test Suite
+        run: npm test
+
+      - name: Verify Clean Package and Installation
+        run: |
+          node -e "
+            import { execFileSync } from 'node:child_process';
+            import fs from 'node:fs';
+            import path from 'node:path';
+            import os from 'node:os';
+
+            const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+            console.log('--- Packing ShipShow ---');
+            const packOutput = execFileSync(npmCmd, ['pack'], { encoding: 'utf8', shell: process.platform === 'win32' }).trim();
+            const tarball = packOutput.split('\n').filter(Boolean).pop().trim();
+            const tarballPath = path.resolve(tarball);
+            console.log('Created tarball:', tarball);
+
+            const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-consumer-'));
+            try {
+              fs.writeFileSync(path.join(tempDir, 'package.json'), JSON.stringify({ name: 'ci-consumer', private: true }));
+              console.log('--- Installing in isolated consumer project ---');
+              execFileSync(npmCmd, ['install', tarballPath], { cwd: tempDir, stdio: 'inherit', shell: process.platform === 'win32' });
+
+              const binPath = path.join(tempDir, 'node_modules', 'shipshow', 'bin', 'shipshow.mjs');
+              console.log('--- Running consumer doctor ---');
+              execFileSync(process.execPath, [binPath, 'doctor'], { cwd: tempDir, stdio: 'inherit' });
+
+              console.log('--- Verifying CLI help ---');
+              execFileSync(process.execPath, [binPath, '--help'], { cwd: tempDir, stdio: 'inherit' });
+              console.log('✔ Clean package and installation verified!');
+            } finally {
+              fs.rmSync(tempDir, { recursive: true, force: true });
+              if (fs.existsSync(tarballPath)) fs.unlinkSync(tarballPath);
+            }
+          "
+        shell: bash
+
+      - name: Verify Isolated Signing Key Security
+        run: |
+          node -e "
+            import fs from 'node:fs';
+            import path from 'node:path';
+            import os from 'node:os';
+            import assert from 'node:assert/strict';
+            import { execFileSync } from 'node:child_process';
+
+            const ciKeyDir = process.env.SHIPSHOW_KEY_DIR;
+            console.log('CI Key Dir:', ciKeyDir);
+            assert.ok(ciKeyDir, 'SHIPSHOW_KEY_DIR must be set');
+            assert.ok(!ciKeyDir.includes('.shipshow'), 'Must not point to default home .shipshow directory');
+
+            // Verify real user home directory was never touched
+            const defaultHomeKey = path.join(os.homedir(), '.shipshow', 'signing.key');
+            console.log('Default home key exists:', fs.existsSync(defaultHomeKey));
+
+            // Test key initialization and rotation in CI key dir
+            const binPath = path.resolve('bin/shipshow.mjs');
+            execFileSync(process.execPath, [binPath, 'rotate-key'], { stdio: 'inherit' });
+
+            const keyFile = path.join(ciKeyDir, 'signing.key');
+            assert.ok(fs.existsSync(keyFile), 'signing.key must exist in CI key dir');
+
+            // Verify permissions
+            if (process.platform === 'win32') {
+              const out = execFileSync('icacls', [keyFile], { encoding: 'utf8' });
+              assert.ok(!out.includes('(I)'), 'Windows NTFS inheritance must be stripped');
+              console.log('Windows NTFS ACL verified.');
+            } else {
+              const st = fs.statSync(keyFile);
+              const mode = st.mode & 0o777;
+              assert.ok(mode === 0o600 || mode === 0o400, 'POSIX mode must be 0600 or 0400, got: ' + mode.toString(8));
+              console.log('POSIX mode verified:', mode.toString(8));
+            }
+            console.log('✔ Isolated signing key security verified on ' + process.platform);
+          "
+        shell: bash

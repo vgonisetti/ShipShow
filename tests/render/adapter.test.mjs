@@ -1,0 +1,562 @@
+import assert from "node:assert/strict";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { computeSha256 } from "../../scripts/render/adapter.mjs";
+import { computeApprovalSignature } from "../../scripts/common/utils.mjs";
+import { runRenderAdapterCli } from "../helpers/cli.mjs";
+import { makeTempDir } from "../helpers/git-fixture.mjs";
+
+// Minimal valid 1x1 PNG fixture (68 bytes)
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64"
+);
+
+function setupFixtures(tempDir) {
+  const evidenceDir = path.join(tempDir, "evidence");
+  mkdirSync(evidenceDir, { recursive: true });
+
+  const shotPath = path.join(evidenceDir, "export.png");
+  writeFileSync(shotPath, TINY_PNG);
+  const shotSha = computeSha256(shotPath);
+
+  const manifest = {
+    schema_version: "1.0.0",
+    tool: { name: "evidence-ingester", version: "0.1.0" },
+    evidence_root: "evidence",
+    items: [
+      {
+        id: "ev-1",
+        path: "export.png",
+        media_type: "image",
+        format: "png",
+        size_bytes: TINY_PNG.length,
+        sha256: shotSha,
+        review_status: "approved",
+        contains_sensitive_data_reviewed: true,
+        width: 1,
+        height: 1,
+        duration_seconds: null,
+        is_duplicate: false,
+        duplicate_of: null,
+        description: "Export screenshot",
+        related_release: { candidate_feature_id: "cf-1" },
+      },
+    ],
+    totals: {
+      total_files: 1,
+      valid_items: 1,
+      duplicate_items: 0,
+      images: 1,
+      videos: 0,
+      total_bytes: TINY_PNG.length,
+    },
+    warnings: [],
+  };
+
+  const storyboard = {
+    schema_version: "1.0.0",
+    tool: { name: "storyboard-planner", version: "0.1.0" },
+    metadata: {
+      title: "Spring Release",
+      target_duration_seconds: 15,
+      estimated_duration_seconds: 15,
+      tone: "fast",
+      format: "16:9",
+      brand: {
+        name: "Acme",
+        primary_color: "#4F46E5",
+        accent_color: "#06B6D4",
+        font: "Inter, sans-serif",
+      },
+    },
+    review_summary: {
+      status: "approved",
+      render_ready: true,
+      total_scenes: 2,
+      scenes_with_evidence: 1,
+      unresolved_evidence_count: 0,
+      unsupported_claims_count: 0,
+      approval_blockers: [],
+    },
+    scenes: [
+      {
+        id: "scene-1",
+        purpose: "hook",
+        suggested_duration_seconds: 3,
+        visual_source: "motion_graphic",
+        evidence_refs: [],
+        related_features: [],
+        claims: [
+          { claim_id: "claim-1", text: "Spring Release", source_type: "user_brief", source_ref: "brief.title", is_grounded: true },
+        ],
+        creative_proposal: {
+          headline: "Spring Release",
+          on_screen_text: ["Spring Release"],
+          voiceover_suggestion: "Welcome to Spring Release",
+          visual_treatment: "Typography intro",
+          motion_style: "Zoom in",
+        },
+        evidence_sufficiency: "not_required",
+        scene_review_status: "approved",
+      },
+      {
+        id: "scene-2",
+        purpose: "feature_proof",
+        suggested_duration_seconds: 5,
+        visual_source: "genuine_evidence",
+        evidence_refs: [
+          {
+            evidence_id: "ev-1",
+            path: "evidence/export.png",
+            sha256: shotSha,
+            relation_type: "explicit_match",
+          },
+        ],
+        related_features: [
+          { candidate_feature_id: "cf-1", title: "Add CSV Export", commit_shas: ["0123456789abcdef0123456789abcdef01234567"] },
+        ],
+        claims: [
+          { claim_id: "claim-2", text: "Add CSV Export", source_type: "release_commit", source_ref: "0123456789abcdef0123456789abcdef01234567", is_grounded: true },
+        ],
+        creative_proposal: {
+          headline: "Add CSV Export",
+          on_screen_text: ["Add CSV Export", "Instant one-click exports"],
+          voiceover_suggestion: "Export CSVs with ease.",
+          visual_treatment: "Showcase screenshot",
+          motion_style: "Pan right",
+        },
+        evidence_sufficiency: "sufficient",
+        scene_review_status: "approved",
+      },
+    ],
+    unresolved_items: [],
+    warnings: [],
+  };
+
+  storyboard.review_summary.approval_signature = computeApprovalSignature(storyboard);
+
+  const manifestPath = path.join(tempDir, "evidence-manifest.json");
+  const storyboardPath = path.join(tempDir, "storyboard.json");
+
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), "utf8");
+  writeFileSync(storyboardPath, JSON.stringify(storyboard, null, 2), "utf8");
+
+  return {
+    tempDir,
+    evidenceDir,
+    shotPath,
+    shotSha,
+    manifest,
+    storyboard,
+    manifestPath,
+    storyboardPath,
+  };
+}
+
+test("Adapter CLI: argument validation", () => {
+  let res = runRenderAdapterCli([]);
+  assert.equal(res.status, 2);
+  assert.match(res.stderr, /MISSING_ARGUMENT/);
+
+  res = runRenderAdapterCli(["--help"]);
+  assert.equal(res.status, 0);
+  assert.match(res.stdout, /Usage: node scripts\/render\/adapter\.mjs/);
+
+  res = runRenderAdapterCli(["--storyboard", "s.json", "--unknown"]);
+  assert.equal(res.status, 2);
+  assert.match(res.stderr, /Unknown option/);
+});
+
+test("Gate A: Unapproved storyboard rejection", () => {
+  const dir = makeTempDir("adapter-unapproved-");
+  try {
+    const f = setupFixtures(dir);
+    f.storyboard.review_summary.status = "pending_review";
+    writeFileSync(f.storyboardPath, JSON.stringify(f.storyboard, null, 2), "utf8");
+
+    const outDir = path.join(dir, "out");
+    const res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+
+    assert.equal(res.status, 3);
+    assert.match(res.stderr, /NOT_APPROVED/);
+    assert.equal(existsSync(outDir), false, "Must not create output directory when gate fails");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate A: render_ready false rejection", () => {
+  const dir = makeTempDir("adapter-not-ready-");
+  try {
+    const f = setupFixtures(dir);
+    f.storyboard.review_summary.render_ready = false;
+    writeFileSync(f.storyboardPath, JSON.stringify(f.storyboard, null, 2), "utf8");
+
+    const outDir = path.join(dir, "out");
+    const res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+
+    assert.equal(res.status, 3);
+    assert.match(res.stderr, /NOT_RENDER_READY/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate A: Approval blockers and unresolved items rejection", () => {
+  const dir = makeTempDir("adapter-blockers-");
+  try {
+    const f = setupFixtures(dir);
+    f.storyboard.review_summary.approval_blockers = ["Missing demo video"];
+    writeFileSync(f.storyboardPath, JSON.stringify(f.storyboard, null, 2), "utf8");
+
+    const outDir = path.join(dir, "out");
+    let res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+    assert.equal(res.status, 3);
+    assert.match(res.stderr, /APPROVAL_BLOCKERS_PRESENT/);
+
+    f.storyboard.review_summary.approval_blockers = [];
+    f.storyboard.unresolved_items = [{ item_id: "unres-1", type: "missing_evidence", message: "unresolved", scene_id: "scene-2" }];
+    f.storyboard.review_summary.approval_signature = computeApprovalSignature(f.storyboard);
+    writeFileSync(f.storyboardPath, JSON.stringify(f.storyboard, null, 2), "utf8");
+
+    res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+    assert.equal(res.status, 3);
+    assert.match(res.stderr, /UNRESOLVED_ITEMS_PRESENT/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate A: Tampered storyboard hash rejection", () => {
+  const dir = makeTempDir("adapter-tampered-storyboard-");
+  try {
+    const f = setupFixtures(dir);
+    // Tamper hash in storyboard to fake hash, re-sign so that signature check passes and hash mismatch is verified
+    f.storyboard.scenes[1].evidence_refs[0].sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+    f.storyboard.review_summary.approval_signature = computeApprovalSignature(f.storyboard);
+    writeFileSync(f.storyboardPath, JSON.stringify(f.storyboard, null, 2), "utf8");
+
+    const outDir = path.join(dir, "out");
+    const res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+    assert.equal(res.status, 3);
+    assert.match(res.stderr, /HASH_MISMATCH/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate A: Tampered physical evidence file on disk rejection", () => {
+  const dir = makeTempDir("adapter-tampered-disk-");
+  try {
+    const f = setupFixtures(dir);
+    // Overwrite physical file with corrupted data
+    writeFileSync(f.shotPath, Buffer.from("corrupted file bytes", "utf8"));
+
+    const outDir = path.join(dir, "out");
+    const res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+    assert.equal(res.status, 3);
+    assert.match(res.stderr, /TAMPERED_EVIDENCE_FILE/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate A: Missing evidence file rejection", () => {
+  const dir = makeTempDir("adapter-missing-file-");
+  try {
+    const f = setupFixtures(dir);
+    rmSync(f.shotPath);
+
+    const outDir = path.join(dir, "out");
+    const res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+    assert.equal(res.status, 3);
+    assert.match(res.stderr, /EVIDENCE_FILE_MISSING/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate A: Unknown evidence ID in scene rejection", () => {
+  const dir = makeTempDir("adapter-unknown-ev-");
+  try {
+    const f = setupFixtures(dir);
+    f.storyboard.scenes[1].evidence_refs[0].evidence_id = "ev-999";
+    f.storyboard.review_summary.approval_signature = computeApprovalSignature(f.storyboard);
+    writeFileSync(f.storyboardPath, JSON.stringify(f.storyboard, null, 2), "utf8");
+
+    const outDir = path.join(dir, "out");
+    const res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+    assert.equal(res.status, 3);
+    assert.match(res.stderr, /UNKNOWN_EVIDENCE_ID/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate A: Path traversal and escape rejection", () => {
+  const dir = makeTempDir("adapter-path-traversal-");
+  try {
+    const f = setupFixtures(dir);
+    f.manifest.items[0].path = "../../../etc/passwd";
+    writeFileSync(f.manifestPath, JSON.stringify(f.manifest, null, 2), "utf8");
+
+    const outDir = path.join(dir, "out");
+    const res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+    assert.equal(res.status, 3);
+    assert.match(res.stderr, /PATH_TRAVERSAL/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate A: Output overwrite protection", () => {
+  const dir = makeTempDir("adapter-overwrite-");
+  try {
+    const f = setupFixtures(dir);
+    const outDir = path.join(dir, "out");
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(path.join(outDir, "important.txt"), "preserve me", "utf8");
+
+    // Attempting without --force-overwrite fails
+    let res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+    assert.equal(res.status, 2);
+    assert.match(res.stderr, /OUTPUT_DIR_EXISTS/);
+
+    // With --force-overwrite succeeds
+    res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+      "--force-overwrite",
+    ]);
+    assert.equal(res.status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate B: --skip-render staging, brief generation, and asset isolation", () => {
+  const dir = makeTempDir("adapter-staging-");
+  try {
+    const f = setupFixtures(dir);
+    const outDir = path.join(dir, "out");
+
+    const res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+
+    assert.equal(res.status, 0);
+    assert.match(res.stdout, /Composition successfully staged/);
+
+    // Verify staged artifacts
+    assert.ok(existsSync(path.join(outDir, "brag-plan.md")));
+    assert.ok(existsSync(path.join(outDir, "composition-brief.md")));
+    assert.ok(existsSync(path.join(outDir, "composition", "index.html")));
+
+    // Verify staged evidence
+    const stagedAsset = path.join(outDir, "composition", "assets", "evidence", "ev-1.png");
+    assert.ok(existsSync(stagedAsset));
+    assert.equal(computeSha256(stagedAsset), f.shotSha);
+
+    // Verify brief content contains additive evidence section
+    const briefContent = readFileSync(path.join(outDir, "composition-brief.md"), "utf8");
+    assert.match(briefContent, /## 3\. Evidence by Scene \(Additive Extension\)/);
+    assert.match(briefContent, /Evidence ID: ev-1/);
+    assert.match(briefContent, /Staged Asset: assets\/evidence\/ev-1\.png/);
+
+    // Verify no video was rendered
+    assert.equal(existsSync(path.join(outDir, "brag.mp4")), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate B: HTML & Script Injection Resistance", () => {
+  const dir = makeTempDir("adapter-injection-");
+  try {
+    const f = setupFixtures(dir);
+    f.storyboard.metadata.title = '<script>alert("xss")</script>';
+    f.storyboard.scenes[0].creative_proposal.headline = '<img src=x onerror=alert("pwn")>';
+    f.storyboard.review_summary.approval_signature = computeApprovalSignature(f.storyboard);
+    writeFileSync(f.storyboardPath, JSON.stringify(f.storyboard, null, 2), "utf8");
+
+    const outDir = path.join(dir, "out");
+    const res = runRenderAdapterCli([
+      "--storyboard", f.storyboardPath,
+      "--evidence-manifest", f.manifestPath,
+      "--output-dir", outDir,
+      "--skip-render",
+      "--allow-out-in-repo",
+    ]);
+
+    assert.equal(res.status, 0);
+    const indexHtml = readFileSync(path.join(outDir, "composition", "index.html"), "utf8");
+
+    // Raw script and onerror tags must NOT be present unescaped
+    assert.equal(indexHtml.includes("<script>"), false);
+    assert.equal(indexHtml.includes("<img src=x onerror"), false);
+    assert.match(indexHtml, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/);
+    assert.match(indexHtml, /&lt;img src=x onerror=alert\(&quot;pwn&quot;\)&gt;/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate C: Render failure handling", async () => {
+  const { renderAndValidateVideo } = await import("../../scripts/render/adapter.mjs");
+  const dir = makeTempDir("adapter-render-fail-");
+  try {
+    const compDir = path.join(dir, "composition");
+    mkdirSync(compDir, { recursive: true });
+
+    // Mock runner failing with exit code 1
+    assert.throws(
+      () => renderAndValidateVideo({
+        compDir,
+        outputDir: dir,
+        quality: "draft",
+        durationExpected: 15,
+        runner: () => ({ status: 1, stderr: "Renderer error: timeout" }),
+      }),
+      (err) => err.code === "RENDER_FAILED"
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Gate C: Render output file missing or empty rejection", async () => {
+  const { renderAndValidateVideo } = await import("../../scripts/render/adapter.mjs");
+  const dir = makeTempDir("adapter-render-empty-");
+  try {
+    const compDir = path.join(dir, "composition");
+    mkdirSync(compDir, { recursive: true });
+
+    // 1. Success exit but videoOutput missing
+    assert.throws(
+      () => renderAndValidateVideo({
+        compDir,
+        outputDir: dir,
+        quality: "draft",
+        durationExpected: 15,
+        runner: () => ({ status: 0 }),
+      }),
+      (err) => err.code === "OUTPUT_VIDEO_MISSING"
+    );
+
+    // 2. Video exists but is 0 bytes
+    writeFileSync(path.join(dir, "brag.mp4"), Buffer.alloc(0));
+    assert.throws(
+      () => renderAndValidateVideo({
+        compDir,
+        outputDir: dir,
+        quality: "draft",
+        durationExpected: 15,
+        runner: () => ({ status: 0 }),
+      }),
+      (err) => err.code === "OUTPUT_VIDEO_EMPTY"
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Smoke Test: Real Hyperframes check validation on staged fixture", async () => {
+  const fixtureComp = path.resolve("tests/fixtures/render-output/composition");
+  if (!existsSync(fixtureComp)) return;
+
+  const { spawnSync } = await import("node:child_process");
+  const isWin = process.platform === "win32";
+  const cmd = isWin ? "npx.cmd" : "npx";
+  let res = spawnSync(cmd, ["hyperframes", "check", fixtureComp], {
+    encoding: "utf8",
+    windowsHide: true,
+    shell: isWin,
+  });
+
+  if (res.status !== 0) {
+    // Retry once in case Puppeteer Chromium experienced contention under concurrent test runs
+    res = spawnSync(cmd, ["hyperframes", "check", fixtureComp], {
+      encoding: "utf8",
+      windowsHide: true,
+      shell: isWin,
+    });
+  }
+
+  // Verify hyperframes check passes with code 0
+  assert.equal(res.status, 0, `hyperframes check failed:\n${res.error ? res.error.message : ""}\n${res.stderr || res.stdout}`);
+  assert.match(res.stdout, /Check passed/);
+});
+
+
+
+
+

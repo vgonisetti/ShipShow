@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Architecture Graph",
+  "description": "Versioned schema for evidence-grounded repository architecture analysis in ShipShow Phase 11.0.",
+  "$comment": "schema_version 1.0.0 — extend via additive fields only",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tool",
+    "repository",
+    "components",
+    "relationships",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+$",
+      "default": "1.0.0"
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "repository": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "from_ref", "to_ref"],
+      "properties": {
+        "path": { "type": "string" },
+        "from_ref": { "type": "string" },
+        "to_ref": { "type": "string" },
+        "commit_count": { "type": "integer", "minimum": 0 },
+        "changed_files_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_components",
+        "changed_components",
+        "impacted_components",
+        "total_relationships",
+        "observed_relationships",
+        "inferred_relationships",
+        "unsupported_files_count",
+        "ambiguities_count"
+      ],
+      "properties": {
+        "total_components": { "type": "integer", "minimum": 0 },
+        "changed_components": { "type": "integer", "minimum": 0 },
+        "impacted_components": { "type": "integer", "minimum": 0 },
+        "total_relationships": { "type": "integer", "minimum": 0 },
+        "observed_relationships": { "type": "integer", "minimum": 0 },
+        "inferred_relationships": { "type": "integer", "minimum": 0 },
+        "unsupported_files_count": { "type": "integer", "minimum": 0 },
+        "ambiguities_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/component" }
+    },
+    "relationships": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/relationship" }
+    },
+    "unsupported_files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "reason"],
+        "properties": {
+          "path": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "ambiguities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "target", "candidates", "reason"],
+        "properties": {
+          "source": { "type": "string" },
+          "target": { "type": "string" },
+          "candidates": { "type": "array", "items": { "type": "string" } },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "severity", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "severity": { "enum": ["info", "warning", "error"] },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "type", "root_path", "change_status"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-_]+$" },
+        "label": { "type": "string", "minLength": 1 },
+        "type": {
+          "enum": ["webapp", "service", "worker", "database", "queue", "gateway", "storage", "library", "unknown"]
+        },
+        "root_path": { "type": "string" },
+        "source_files": { "type": "array", "items": { "type": "string" } },
+        "change_status": {
+          "enum": ["changed", "impacted", "unchanged"]
+        },
+        "changed_files": { "type": "array", "items": { "type": "string" } },
+        "technology": { "type": "string" },
+        "framework": { "type": ["string", "null"] },
+        "ports": { "type": "array", "items": { "type": "integer" } },
+        "description": { "type": "string" }
+      }
+    },
+    "relationship": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "source",
+        "target",
+        "relationship_type",
+        "category",
+        "observation_type",
+        "confidence",
+        "explanation"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9-_]+$" },
+        "source": { "type": "string", "pattern": "^[a-z0-9-_]+$" },
+        "target": { "type": "string", "pattern": "^[a-z0-9-_]+$" },
+        "relationship_type": {
+          "enum": [
+            "depends_on",
+            "imports",
+            "calls_api",
+            "reads_writes_db",
+            "publishes_consumes_queue"
+          ]
+        },
+        "category": {
+          "enum": ["runtime_data_flow", "static_dependency"]
+        },
+        "observation_type": {
+          "enum": ["observed", "inferred"]
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "source_file": { "type": "string" },
+        "line_range": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "raw_snippet": { "type": "string" },
+        "explanation": { "type": "string" }
+      }
+    }
+  }
+}

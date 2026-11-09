@@ -1,0 +1,37 @@
+{
+  "name": "shipshow",
+  "private": true,
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Turn Git releases into genuine, evidence-backed product demo videos and marketing assets using local release analysis and Hyperframes.",
+  "type": "module",
+  "files": [
+    "bin",
+    "scripts",
+    "schemas",
+    "README.md",
+    "LICENSE"
+  ],
+  "bin": {
+    "shipshow": "./bin/shipshow.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "shipshow": "node ./bin/shipshow.mjs",
+    "doctor": "node ./bin/shipshow.mjs doctor",
+    "analyze": "node scripts/release/analyze.mjs",
+    "ingest": "node scripts/evidence/ingest.mjs",
+    "plan": "node scripts/storyboard/plan.mjs",
+    "approve": "node bin/shipshow.mjs approve",
+    "rotate-key": "node bin/shipshow.mjs rotate-key",
+    "voiceover": "node bin/shipshow.mjs voiceover",
+    "render": "node scripts/render/adapter.mjs",
+    "map-release": "node scripts/repo/map-release.mjs"
+  },
+  "dependencies": {
+    "hyperframes": "^0.8.156"
+  }
+}
