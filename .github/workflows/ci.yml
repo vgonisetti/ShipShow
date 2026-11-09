@@ -25,7 +25,6 @@ jobs:
         node-version: [22.x, 24.x]
 
     env:
-      SHIPSHOW_KEY_DIR: ${{ runner.temp }}/shipshow-ci-keys
       CI: true
 
     steps:
@@ -66,9 +65,13 @@ jobs:
 
       - name: Run ShipShow Doctor
         run: node bin/shipshow.mjs doctor
+        env:
+          SHIPSHOW_KEY_DIR: ${{ runner.temp }}/shipshow-ci-keys
 
       - name: Run Test Suite
         run: npm test
+        env:
+          SHIPSHOW_KEY_DIR: ${{ runner.temp }}/shipshow-ci-keys
 
       - name: Verify Clean Package and Installation
         run: |
@@ -104,6 +107,8 @@ jobs:
             }
           "
         shell: bash
+        env:
+          SHIPSHOW_KEY_DIR: ${{ runner.temp }}/shipshow-ci-keys
 
       - name: Verify Isolated Signing Key Security
         run: |
@@ -144,3 +149,5 @@ jobs:
             console.log('✔ Isolated signing key security verified on ' + process.platform);
           "
         shell: bash
+        env:
+          SHIPSHOW_KEY_DIR: ${{ runner.temp }}/shipshow-ci-keys
