@@ -27,7 +27,7 @@ import { validateReadinessGate } from "../../scripts/render/adapter.mjs";
 import { runRenderAdapterCli } from "../helpers/cli.mjs";
 import { makeTempDir } from "../helpers/git-fixture.mjs";
 
-const FIXTURES_DIR = path.resolve("validation_run/phase_11_3/fixtures");
+const FIXTURES_DIR = path.resolve("tests/fixtures/approval-integrity");
 
 function readFixture(filename) {
   const filePath = path.join(FIXTURES_DIR, filename);
@@ -324,9 +324,9 @@ test("Scenario 7: Legitimate storyboard approves cleanly, receives seal, and pas
     assert.equal(res.status, 0, `Staging failed:\n${res.stderr}`);
     assert.ok(existsSync(path.join(outDir, "composition", "index.html")));
 
-    // Save approved artifact copy to validation_run/phase_11_3/fixtures/
+    // Save approved artifact copy to temporary directory
     writeFileSync(
-      path.join(FIXTURES_DIR, "scenario_7_valid_approved_storyboard.json"),
+      path.join(dir, "scenario_7_valid_approved_storyboard.json"),
       JSON.stringify(approved, null, 2) + "\n"
     );
   } finally {

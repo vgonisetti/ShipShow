@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0.0",
+  "tool": {
+    "name": "diagram-proposal-planner",
+    "version": "0.1.0"
+  },
+  "metadata": {
+    "title": "Audit Integrity Test",
+    "target_duration_seconds": 5,
+    "estimated_duration_seconds": 5,
+    "tone": "technical",
+    "format": "16:9",
+    "layout_template": "desktop_landscape",
+    "brand": {
+      "name": "ShipShow Integrity",
+      "primary_color": "#0F172A",
+      "accent_color": "#3B82F6",
+      "font": "Inter, sans-serif"
+    },
+    "sources": {
+      "architecture_graph": "architecture-graph.json",
+      "diagram_proposals": "diagram-proposal.json"
+    }
+  },
+  "review_summary": {
+    "status": "approved",
+    "render_ready": true,
+    "total_scenes": 1,
+    "scenes_with_evidence": 0,
+    "unresolved_evidence_count": 0,
+    "unsupported_claims_count": 0,
+    "approval_blockers": [],
+    "approval_signature": "3ec5806c182a05718086b8260f756426b8d09150bdfe4716cbb75f461bcd7ce6"
+  },
+  "scenes": [
+    {
+      "id": "scene-1",
+      "purpose": "feature_proof",
+      "suggested_duration_seconds": 4,
+      "visual_source": "genuine_evidence",
+      "evidence_refs": [
+        {
+          "evidence_id": "ev-proof-1",
+          "path": "proof.png",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "relation_type": "explicit_match"
+        }
+      ],
+      "related_features": [],
+      "claims": [
+        {
+          "claim_id": "claim-1",
+          "text": "Interface proof screenshot.",
+          "source_type": "release_commit",
+          "source_ref": "proof.png",
+          "is_grounded": true
+        }
+      ],
+      "creative_proposal": {
+        "headline": "Proof Feature",
+        "on_screen_text": [
+          "Proof"
+        ],
+        "voiceover_suggestion": "See proof in action.",
+        "visual_treatment": "Screenshot frame",
+        "motion_style": "Static"
+      },
+      "evidence_sufficiency": "sufficient",
+      "scene_review_status": "approved"
+    }
+  ],
+  "unresolved_items": [],
+  "warnings": []
+}

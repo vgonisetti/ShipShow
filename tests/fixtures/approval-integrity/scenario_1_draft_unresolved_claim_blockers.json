@@ -1,0 +1,141 @@
+{
+  "schema_version": "1.0.0",
+  "tool": {
+    "name": "diagram-proposal-planner",
+    "version": "0.1.0"
+  },
+  "metadata": {
+    "title": "Audit Integrity Test",
+    "target_duration_seconds": 5,
+    "estimated_duration_seconds": 5,
+    "tone": "technical",
+    "format": "16:9",
+    "layout_template": "desktop_landscape",
+    "brand": {
+      "name": "ShipShow Integrity",
+      "primary_color": "#0F172A",
+      "accent_color": "#3B82F6",
+      "font": "Inter, sans-serif"
+    },
+    "sources": {
+      "architecture_graph": "architecture-graph.json",
+      "diagram_proposals": "diagram-proposal.json"
+    }
+  },
+  "review_summary": {
+    "status": "pending_review",
+    "render_ready": false,
+    "total_scenes": 1,
+    "scenes_with_evidence": 0,
+    "unresolved_evidence_count": 0,
+    "unsupported_claims_count": 1,
+    "approval_blockers": [
+      "Draft architecture diagrams require human review and approval before rendering.",
+      "1 claim(s) are ungrounded."
+    ]
+  },
+  "scenes": [
+    {
+      "id": "scene-1",
+      "purpose": "hook",
+      "suggested_duration_seconds": 5,
+      "visual_source": "animated_diagram",
+      "evidence_refs": [],
+      "related_features": [],
+      "claims": [
+        {
+          "claim_id": "claim-1",
+          "text": "Verified API gateway communicates with backend database.",
+          "source_type": "release_commit",
+          "source_ref": "architecture-graph.json#/relationships",
+          "is_grounded": true
+        },
+        {
+          "claim_id": "claim-2",
+          "text": "High-throughput asynchronous streaming handles 50,000 req/sec.",
+          "source_type": "creative_copy",
+          "source_ref": "unverified_marketing_claim",
+          "is_grounded": false
+        }
+      ],
+      "creative_proposal": {
+        "headline": "Verified Architecture",
+        "on_screen_text": [
+          "Verified Architecture"
+        ],
+        "voiceover_suggestion": "Architecture verified against source repository.",
+        "visual_treatment": "SVG motion topology",
+        "motion_style": "Sequential glow"
+      },
+      "motion_scene": {
+        "schema_version": "1.0.0",
+        "duration": 5,
+        "canvas": {
+          "width": 1920,
+          "height": 1080,
+          "background": "#0B0F19"
+        },
+        "nodes": [
+          {
+            "id": "node-api",
+            "label": "API Gateway",
+            "shape": "rounded",
+            "x": 400,
+            "y": 500,
+            "width": 220,
+            "height": 100
+          },
+          {
+            "id": "node-db",
+            "label": "Database",
+            "shape": "rounded",
+            "x": 1100,
+            "y": 500,
+            "width": 220,
+            "height": 100
+          }
+        ],
+        "edges": [
+          {
+            "id": "edge-1",
+            "source": "node-api",
+            "target": "node-db",
+            "curved": true,
+            "color": "#3B82F6"
+          }
+        ],
+        "animation_sequence": [
+          {
+            "type": "scale_in",
+            "node_id": "node-api",
+            "start_time": 0.2,
+            "duration": 0.5
+          },
+          {
+            "type": "scale_in",
+            "node_id": "node-db",
+            "start_time": 0.5,
+            "duration": 0.5
+          },
+          {
+            "type": "draw_edge",
+            "edge_id": "edge-1",
+            "start_time": 1,
+            "duration": 0.8
+          }
+        ]
+      },
+      "evidence_sufficiency": "not_required",
+      "scene_review_status": "pending_review"
+    }
+  ],
+  "unresolved_items": [
+    {
+      "item_id": "unres-1",
+      "type": "unsupported_claim",
+      "message": "High-throughput claims cannot be verified from repository configuration.",
+      "scene_id": "scene-1"
+    }
+  ],
+  "warnings": []
+}

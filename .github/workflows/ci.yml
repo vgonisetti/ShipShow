@@ -51,6 +51,10 @@ jobs:
         run: |
           brew install ffmpeg
 
+      - name: Install FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+
       - name: Verify Prerequisites
         run: |
           node -v
