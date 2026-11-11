@@ -434,6 +434,65 @@ test("Adversarial: Storyboard bypass attempts fail closed across all vectors", (
       () => validateReadinessGate({ storyboard: formatMismatchSb, evidenceManifest: emptyManifestFixture(), manifestPath, storyboardPath: sbPath }),
       (err) => err.code === "FORMAT_MISMATCH"
     );
+
+    // Vector E (Phase 13.6): Tampering with approved shorts_config triggers TAMPERED_APPROVAL
+    const shortsSb = JSON.parse(JSON.stringify(validSb));
+    shortsSb.metadata.shorts_config = {
+      platform_profile: "youtube_shorts",
+      caption_style: "kinetic_pop",
+      caption_position: "center",
+      bgm: { base_volume: 0.35, ducking_ratio: 6.0 },
+    };
+    shortsSb.review_summary.approval_signature = computeApprovalSignature(shortsSb, { key });
+    // Verify it passes when un-tampered
+    assert.doesNotThrow(() =>
+      validateReadinessGate({ storyboard: shortsSb, evidenceManifest: emptyManifestFixture(), manifestPath, storyboardPath: sbPath })
+    );
+    // Tamper with ducking_ratio
+    const tamperedShortsSb = JSON.parse(JSON.stringify(shortsSb));
+    tamperedShortsSb.metadata.shorts_config.bgm.ducking_ratio = 2.0;
+    assert.throws(
+      () => validateReadinessGate({ storyboard: tamperedShortsSb, evidenceManifest: emptyManifestFixture(), manifestPath, storyboardPath: sbPath }),
+      (err) => err.code === "TAMPERED_APPROVAL"
+    );
+
+    // Vector F (Phase 13.6): Tampering with approved caption_cues triggers TAMPERED_APPROVAL
+    const captionSb = JSON.parse(JSON.stringify(shortsSb));
+    captionSb.scenes[0].caption_cues = [
+      { text: "Launch", start: 0.0, end: 0.5, alignment_method: "approximate_syllable", segment_id: "seg_1" },
+    ];
+    captionSb.review_summary.approval_signature = computeApprovalSignature(captionSb, { key });
+    // Verify valid passes
+    assert.doesNotThrow(() =>
+      validateReadinessGate({ storyboard: captionSb, evidenceManifest: emptyManifestFixture(), manifestPath, storyboardPath: sbPath })
+    );
+    // Tamper with caption text (e.g. injecting unapproved marketing spin)
+    const tamperedCaptionSb = JSON.parse(JSON.stringify(captionSb));
+    tamperedCaptionSb.scenes[0].caption_cues[0].text = "100x Faster";
+    assert.throws(
+      () => validateReadinessGate({ storyboard: tamperedCaptionSb, evidenceManifest: emptyManifestFixture(), manifestPath, storyboardPath: sbPath }),
+      (err) => err.code === "TAMPERED_APPROVAL"
+    );
+
+    // Vector G (Phase 13.6 / Requirement 3): Ungrounded claim ID referenced in caption cue triggers APPROVAL_BLOCKERS_PRESENT
+    const ungroundedCaptionSb = JSON.parse(JSON.stringify(shortsSb));
+    ungroundedCaptionSb.scenes[0].caption_cues = [
+      { text: "Blazing", start: 0.0, end: 0.5, alignment_method: "approximate_syllable", segment_id: "seg_1", claim_ids: ["claim_non_existent"] },
+    ];
+    ungroundedCaptionSb.review_summary.approval_signature = computeApprovalSignature(ungroundedCaptionSb, { key });
+    assert.throws(
+      () => validateReadinessGate({ storyboard: ungroundedCaptionSb, evidenceManifest: emptyManifestFixture(), manifestPath, storyboardPath: sbPath }),
+      (err) => err.code === "APPROVAL_BLOCKERS_PRESENT" && err.message.includes("ungrounded or non-existent claim")
+    );
+
+    // Vector H (Phase 13.6): Invalid shorts_config triggers APPROVAL_BLOCKERS_PRESENT
+    const invalidShortsSb = JSON.parse(JSON.stringify(shortsSb));
+    invalidShortsSb.metadata.shorts_config.platform_profile = "invalid_network";
+    invalidShortsSb.review_summary.approval_signature = computeApprovalSignature(invalidShortsSb, { key });
+    assert.throws(
+      () => validateReadinessGate({ storyboard: invalidShortsSb, evidenceManifest: emptyManifestFixture(), manifestPath, storyboardPath: sbPath }),
+      (err) => err.code === "APPROVAL_BLOCKERS_PRESENT" && err.message.includes("Invalid shorts_config")
+    );
   } finally {
     if (origEnvKey) process.env.SHIPSHOW_SIGNING_KEY = origEnvKey;
     else delete process.env.SHIPSHOW_SIGNING_KEY;

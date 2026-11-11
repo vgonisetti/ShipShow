@@ -23,6 +23,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
+import { validateShortsConfig } from "../render/presentation.mjs";
+
 export const COMMON_EXIT = Object.freeze({
   OK: 0,
   INTERNAL: 1,
@@ -641,6 +643,15 @@ export function deriveApprovalBlockers(storyboard, options = {}) {
     }
   }
 
+  // Shorts config validation (Phase 13.6)
+  if (storyboard.metadata?.shorts_config) {
+    try {
+      validateShortsConfig(storyboard.metadata.shorts_config);
+    } catch (err) {
+      blockers.push(`Invalid shorts_config: ${err.message}`);
+    }
+  }
+
   // 2. Scene validation
   if (!Array.isArray(storyboard.scenes) || storyboard.scenes.length === 0) {
     blockers.push("Storyboard contains no scenes.");
@@ -725,6 +736,24 @@ export function deriveApprovalBlockers(storyboard, options = {}) {
             }
             if (!nodeIds.has(edge.target)) {
               blockers.push(`Scene "${sceneId}" motion edge "${edge.id || 'unknown'}" references non-existent target node "${edge.target}".`);
+            }
+          }
+        }
+      }
+    }
+
+    // D. Caption cue claim grounding check (Phase 13.6 / Requirement 3)
+    if (Array.isArray(scene.caption_cues) && scene.caption_cues.length > 0) {
+      const groundedClaimIds = new Set(
+        (scene.claims || []).filter((c) => c.is_grounded === true).map((c) => c.claim_id)
+      );
+      for (const cue of scene.caption_cues) {
+        if (Array.isArray(cue.claim_ids)) {
+          for (const cid of cue.claim_ids) {
+            if (!groundedClaimIds.has(cid)) {
+              blockers.push(
+                `Scene "${sceneId}" caption cue "${cue.text}" references ungrounded or non-existent claim "${cid}".`
+              );
             }
           }
         }
