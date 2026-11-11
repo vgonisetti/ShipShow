@@ -193,6 +193,24 @@ export function validateShortsConfig(shortsConfig) {
     if (bgm.ducking_ratio !== undefined && (typeof bgm.ducking_ratio !== "number" || bgm.ducking_ratio < 1)) {
       throw new Error(`bgm.ducking_ratio must be a number >= 1, got ${bgm.ducking_ratio}.`);
     }
+    if (bgm.ducking_threshold !== undefined && typeof bgm.ducking_threshold !== "number") {
+      throw new Error(`bgm.ducking_threshold must be a number, got ${bgm.ducking_threshold}.`);
+    }
+    if (bgm.attack_ms !== undefined && (typeof bgm.attack_ms !== "number" || bgm.attack_ms < 0)) {
+      throw new Error(`bgm.attack_ms must be a non-negative number, got ${bgm.attack_ms}.`);
+    }
+    if (bgm.release_ms !== undefined && (typeof bgm.release_ms !== "number" || bgm.release_ms < 0)) {
+      throw new Error(`bgm.release_ms must be a non-negative number, got ${bgm.release_ms}.`);
+    }
+    if (bgm.fade_in_seconds !== undefined && (typeof bgm.fade_in_seconds !== "number" || bgm.fade_in_seconds < 0)) {
+      throw new Error(`bgm.fade_in_seconds must be a non-negative number, got ${bgm.fade_in_seconds}.`);
+    }
+    if (bgm.fade_out_seconds !== undefined && (typeof bgm.fade_out_seconds !== "number" || bgm.fade_out_seconds < 0)) {
+      throw new Error(`bgm.fade_out_seconds must be a non-negative number, got ${bgm.fade_out_seconds}.`);
+    }
+    if (bgm.narration_volume !== undefined && (typeof bgm.narration_volume !== "number" || bgm.narration_volume < 0)) {
+      throw new Error(`bgm.narration_volume must be a non-negative number, got ${bgm.narration_volume}.`);
+    }
   }
 }
 

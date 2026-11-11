@@ -429,7 +429,8 @@
         "attack_ms": { "type": "number", "minimum": 0 },
         "release_ms": { "type": "number", "minimum": 0 },
         "fade_in_seconds": { "type": "number", "minimum": 0 },
-        "fade_out_seconds": { "type": "number", "minimum": 0 }
+        "fade_out_seconds": { "type": "number", "minimum": 0 },
+        "narration_volume": { "type": "number", "minimum": 0 }
       }
     },
     "captionCue": {

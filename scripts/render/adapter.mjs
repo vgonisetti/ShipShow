@@ -53,6 +53,25 @@ import {
   verifyApprovalSignature,
   deriveApprovalBlockers,
 } from "../common/utils.mjs";
+import {
+  AudioProductionError,
+  DEFAULT_SHORTS_BGM_CONFIG,
+  normalizeBgmConfig,
+  buildSidechainDuckingFiltergraph,
+  probeMediaAudio,
+  measurePeakVolumeDb,
+  compositeVideoWithBgm,
+} from "./audio.mjs";
+
+export {
+  AudioProductionError,
+  DEFAULT_SHORTS_BGM_CONFIG,
+  normalizeBgmConfig,
+  buildSidechainDuckingFiltergraph,
+  probeMediaAudio,
+  measurePeakVolumeDb,
+  compositeVideoWithBgm,
+};
 
 
 export const TOOL_NAME = "rendering-adapter";
@@ -481,6 +500,25 @@ export function stageComposition({ storyboard, verifiedEvidenceMap, outputDir, n
     }
   }
 
+
+  // Stage optional BGM audio track (Phase 13.5)
+  const bgmConfig = storyboard?.metadata?.shorts_config?.bgm;
+  if (bgmConfig && bgmConfig.track) {
+    let resolvedBgm = null;
+    if (path.isAbsolute(bgmConfig.track) && existsSync(bgmConfig.track)) {
+      resolvedBgm = bgmConfig.track;
+    } else {
+      const cand1 = path.resolve(bgmConfig.track);
+      if (existsSync(cand1)) {
+        resolvedBgm = cand1;
+      }
+    }
+    if (resolvedBgm) {
+      mkdirSync(audioStageDir, { recursive: true });
+      const targetBgm = path.join(audioStageDir, path.basename(resolvedBgm));
+      copyFileSync(resolvedBgm, targetBgm);
+    }
+  }
 
   // Generate brag-plan.md
   const planMd = generateBragPlanMarkdown(storyboard);
@@ -1756,7 +1794,15 @@ ${audioElements.length > 0 ? "    " + audioElements.join("\n    ") + "\n" : ""}$
 /**
  * Gate C: Rendering & Video Validation
  */
-export function renderAndValidateVideo({ compDir, outputDir, quality = "draft", durationExpected = 20, runner = null }) {
+export function renderAndValidateVideo({
+  compDir,
+  outputDir,
+  quality = "draft",
+  durationExpected = 20,
+  runner = null,
+  storyboard = null,
+  ffmpegRunner = null,
+}) {
   const videoOutput = path.join(outputDir, "brag.mp4");
 
   // Attempt hyperframes render
@@ -1792,6 +1838,7 @@ export function renderAndValidateVideo({ compDir, outputDir, quality = "draft", 
   }
 
   // Probe with ffprobe if available
+  let actualDuration = 0;
   const probeRes = spawnSync("ffprobe", [
     "-v", "error",
     "-show_entries", "format=duration:stream=codec_type,width,height",
@@ -1807,7 +1854,7 @@ export function renderAndValidateVideo({ compDir, outputDir, quality = "draft", 
         try { unlinkSync(videoOutput); } catch {}
         throw renderError("INVALID_VIDEO_STREAM", "Rendered file contains no valid video stream.");
       }
-      const actualDuration = parseFloat(probeJson.format?.duration || "0");
+      actualDuration = parseFloat(probeJson.format?.duration || "0");
       if (actualDuration <= 0) {
         try { unlinkSync(videoOutput); } catch {}
         throw renderError("INVALID_DURATION", `Rendered video duration is <= 0 (${actualDuration}s).`);
@@ -1821,7 +1868,55 @@ export function renderAndValidateVideo({ compDir, outputDir, quality = "draft", 
     }
   }
 
-  return { videoOutput, sizeBytes: stat.size };
+  // Shorts BGM & Sidechain Ducking Pass (Phase 13.5)
+  const bgmConfig = storyboard?.metadata?.shorts_config?.bgm;
+  if (bgmConfig && bgmConfig.track) {
+    const rawVideoPath = path.join(outputDir, "brag_raw.mp4");
+    copyFileSync(videoOutput, rawVideoPath);
+
+    let trackPath = bgmConfig.track;
+    if (!path.isAbsolute(trackPath)) {
+      const candComp = path.join(compDir, trackPath);
+      const candCompAudio = path.join(compDir, "assets", "audio", path.basename(trackPath));
+      const candProject = path.resolve(trackPath);
+      if (existsSync(candComp)) {
+        trackPath = candComp;
+      } else if (existsSync(candCompAudio)) {
+        trackPath = candCompAudio;
+      } else if (existsSync(candProject)) {
+        trackPath = candProject;
+      }
+    }
+
+    if (!existsSync(trackPath)) {
+      try { unlinkSync(rawVideoPath); } catch {}
+      throw renderError(
+        "BGM_FILE_NOT_FOUND",
+        `Background music track "${bgmConfig.track}" not found. Actionable: Ensure audio file exists or omit shorts_config.bgm.`
+      );
+    }
+
+    try {
+      compositeVideoWithBgm({
+        inputVideoPath: rawVideoPath,
+        bgmTrackPath: trackPath,
+        bgmConfig,
+        outputVideoPath: videoOutput,
+        videoDuration: actualDuration > 0 ? actualDuration : durationExpected,
+        runner: ffmpegRunner,
+      });
+    } catch (err) {
+      if (err instanceof AudioProductionError) {
+        throw renderError(err.code, err.message);
+      }
+      throw err;
+    } finally {
+      try { unlinkSync(rawVideoPath); } catch {}
+    }
+  }
+
+  const finalStat = statSync(videoOutput);
+  return { videoOutput, sizeBytes: finalStat.size };
 }
 
 export function main(argv = process.argv.slice(2)) {
@@ -1943,6 +2038,7 @@ export function main(argv = process.argv.slice(2)) {
     outputDir,
     quality,
     durationExpected,
+    storyboard,
   });
 
   process.stdout.write(`Render complete: "${renderResult.videoOutput}" (${renderResult.sizeBytes} bytes).\n`);
