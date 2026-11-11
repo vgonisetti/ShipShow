@@ -8,6 +8,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { verifyApprovalSignature } from "../common/utils.mjs";
+import {
+  countSyllables,
+  segmentWordIndices,
+  alignSpeechApproximateSyllable,
+  alignSpeech,
+  generateSpeechCuesForStoryboard,
+} from "./alignment.mjs";
+
+export {
+  countSyllables,
+  segmentWordIndices,
+  alignSpeechApproximateSyllable,
+  alignSpeech,
+  generateSpeechCuesForStoryboard,
+};
 
 export class NarrationError extends Error {
   constructor(code, message, exitCode = 3) {
@@ -225,10 +240,13 @@ export function synthesizeVoiceover({
       const cueList = Array.from(cache.cues.values());
       const warnings = [];
       validateNarrationTiming(cueList, warnings, timingPolicy);
+      const audioMap = new Map(cueList.map((c) => [c.sceneId, c]));
+      const speechManifest = generateSpeechCuesForStoryboard(sb, audioMap, { outputDir });
       return {
         outputDir,
         reused: true,
         cues: cueList,
+        speechCues: speechManifest,
         warnings,
       };
     }
@@ -337,12 +355,16 @@ export function synthesizeVoiceover({
 
   validateNarrationTiming(measuredCues, warnings, timingPolicy);
 
+  const audioMap = new Map(measuredCues.map((c) => [c.sceneId, c]));
+  const speechManifest = generateSpeechCuesForStoryboard(sb, audioMap, { outputDir });
+
   return {
     outputDir,
     reused: false,
     engine: resolvedEngine,
     voice,
     cues: measuredCues,
+    speechCues: speechManifest,
     warnings,
   };
 }
