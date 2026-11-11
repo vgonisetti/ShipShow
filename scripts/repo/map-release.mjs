@@ -50,13 +50,27 @@ Options:
   --repo <dir>            Path to repository. Default: current directory.
   --out <dir>             Output directory for graph and draft proposals. Required.
   --format <16:9|9:16>    Target video canvas format (default: 16:9).
+  --platform-profile <profile> Platform safe-zone profile (universal, youtube_shorts, instagram_reels, tiktok, linkedin_vertical). Sets format to 9:16.
+  --caption-style <style> Caption animation style: kinetic_pop (default), karaoke_glow, subtle_clean.
+  --caption-position <pos> Caption placement: lower_third (default), center.
+  --bgm-track <path>      Background music audio file path, or "none" (default: assets/audio/ambient_subtle.wav).
   --allow-out-in-repo     Permit --out inside the analyzed repository directory.
   --help, -h              Show this help message.
 
 Exit codes: 0 ok, 1 internal error, 2 invalid arguments, 3 analysis error.
 `;
 
-const VALUE_OPTIONS = new Set(["from", "to", "repo", "out", "format"]);
+const VALUE_OPTIONS = new Set([
+  "from",
+  "to",
+  "repo",
+  "out",
+  "format",
+  "platform-profile",
+  "caption-style",
+  "caption-position",
+  "bgm-track",
+]);
 const FLAG_OPTIONS = new Set(["allow-out-in-repo", "help", "h"]);
 
 export function parseArgs(argv) {
@@ -171,9 +185,35 @@ export function runMapRelease(rawArgs = process.argv.slice(2)) {
     );
   }
 
-  const format = args.format || "16:9";
+  let format = args.format || "16:9";
+  if (args["platform-profile"]) {
+    format = "9:16";
+  }
+
   if (!["16:9", "9:16"].includes(format)) {
     throw usageError("INVALID_ARGUMENT", `Option --format must be "16:9" or "9:16".`);
+  }
+
+  let shortsConfig = null;
+  if (args["platform-profile"] || (format === "9:16" && (args["caption-style"] || args["caption-position"] || args["bgm-track"]))) {
+    shortsConfig = {
+      platform_profile: args["platform-profile"] || "universal",
+      caption_style: args["caption-style"] || "kinetic_pop",
+      caption_position: args["caption-position"] || "lower_third",
+    };
+    if (args["bgm-track"] !== "none") {
+      shortsConfig.bgm = {
+        track: args["bgm-track"] || "assets/audio/ambient_subtle.wav",
+        base_volume: 0.35,
+        ducking_threshold: 0.08,
+        ducking_ratio: 6.0,
+        attack_ms: 50,
+        release_ms: 350,
+        fade_in_seconds: 0.5,
+        fade_out_seconds: 1.5,
+        narration_volume: 1.0,
+      };
+    }
   }
 
   // 1. Run architecture analysis
@@ -186,13 +226,13 @@ export function runMapRelease(rawArgs = process.argv.slice(2)) {
 
   // 2. Generate diagram proposals
   const proposals = {
-    dependency_map: buildComponentDependencyScene(graph, { format }),
-    event_flow: buildEventFlowScene(graph, { format }),
-    impact_map: buildImpactMapScene(graph, { format }),
+    dependency_map: buildComponentDependencyScene(graph, { format, shortsConfig }),
+    event_flow: buildEventFlowScene(graph, { format, shortsConfig }),
+    impact_map: buildImpactMapScene(graph, { format, shortsConfig }),
   };
 
   // 3. Build draft storyboard (strict unapproved status)
-  const draftStoryboard = buildDraftStoryboard(graph, proposals, { format });
+  const draftStoryboard = buildDraftStoryboard(graph, proposals, { format, shortsConfig });
 
   // 4. Create output directory and save artifacts
   mkdirSync(outDir, { recursive: true });
