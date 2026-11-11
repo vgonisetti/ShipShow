@@ -6,13 +6,19 @@ import os from "node:os";
 import path from "node:path";
 
 import {
+  DEFAULT_PLATFORM_PROFILE,
   REFERENCE_VIEWPORTS,
+  SAFE_ZONE_PROFILES,
   SUPPORTED_HIGHLIGHT_TYPES,
   SUPPORTED_LAYOUT_TEMPLATES,
   SUPPORTED_MOTION_TYPES,
+  SUPPORTED_PLATFORM_PROFILES,
+  resolveSafeZone,
   resolveScenePresentation,
   validateScenePresentation,
+  validateShortsConfig,
 } from "../../scripts/render/presentation.mjs";
+import { validate } from "../helpers/validate-schema.mjs";
 import {
   computeSha256,
   generateHyperframesIndexHtml,
@@ -405,4 +411,250 @@ test("Second Project: Renders synthetic desktop/browser storyboard with browser_
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+// ─── Phase 13.1: Shorts Configuration & Platform Safe Zones ─────────────────
+
+test("Phase 13.1: Supported platform profiles and default fallback", () => {
+  assert.deepEqual(SUPPORTED_PLATFORM_PROFILES, [
+    "universal",
+    "youtube_shorts",
+    "instagram_reels",
+    "tiktok",
+    "linkedin_vertical",
+  ]);
+  assert.equal(DEFAULT_PLATFORM_PROFILE, "universal");
+});
+
+test("Phase 13.1: Safe zone profiles define valid 1080x1920 clearance boundaries", () => {
+  for (const [profileKey, profile] of Object.entries(SAFE_ZONE_PROFILES)) {
+    assert.equal(profile.name, profileKey);
+    assert.equal(profile.canvasWidth, 1080);
+    assert.equal(profile.canvasHeight, 1920);
+    assert.ok(profile.top >= 150 && profile.top <= 350, `${profileKey} top clearance must be reasonable`);
+    assert.ok(profile.bottom >= 200 && profile.bottom <= 500, `${profileKey} bottom clearance must be reasonable`);
+    assert.ok(profile.left >= 0 && profile.left <= 100, `${profileKey} left clearance must be reasonable`);
+    assert.ok(profile.right >= 0 && profile.right <= 200, `${profileKey} right clearance must be reasonable`);
+
+    const res = resolveSafeZone(profileKey);
+    assert.equal(res.profile, profileKey);
+    assert.ok(res.safeWidth > 700, `${profileKey} safeWidth (${res.safeWidth}) must leave ample content area`);
+    assert.ok(res.safeHeight > 1000, `${profileKey} safeHeight (${res.safeHeight}) must leave ample content area`);
+    assert.equal(res.safeWidth + res.left + res.right, 1080);
+    assert.equal(res.safeHeight + res.top + res.bottom, 1920);
+  }
+});
+
+test("Phase 13.1: resolveSafeZone falls back to universal for invalid profile and supports overrides", () => {
+  const fallback = resolveSafeZone("invalid_platform");
+  assert.equal(fallback.profile, "universal");
+  assert.equal(fallback.top, SAFE_ZONE_PROFILES.universal.top);
+
+  const custom = resolveSafeZone("youtube_shorts", { top: 300, right: 180 });
+  assert.equal(custom.profile, "youtube_shorts");
+  assert.equal(custom.top, 300);
+  assert.equal(custom.right, 180);
+  assert.equal(custom.bottom, SAFE_ZONE_PROFILES.youtube_shorts.bottom);
+  assert.equal(custom.left, SAFE_ZONE_PROFILES.youtube_shorts.left);
+  assert.equal(custom.safeWidth, 1080 - custom.left - 180);
+  assert.equal(custom.safeHeight, 1920 - 300 - custom.bottom);
+});
+
+test("Phase 13.1: validateShortsConfig validates profile, captions, and BGM properties", () => {
+  // Valid config
+  assert.doesNotThrow(() =>
+    validateShortsConfig({
+      platform_profile: "tiktok",
+      caption_style: "kinetic_pop",
+      caption_position: "center",
+      bgm: {
+        track: "ambient.wav",
+        base_volume: 0.3,
+        ducking_ratio: 4.5,
+      },
+    })
+  );
+
+  // Invalid profile
+  assert.throws(
+    () => validateShortsConfig({ platform_profile: "myspace" }),
+    /Unsupported platform_profile "myspace"/
+  );
+
+  // Invalid caption style
+  assert.throws(
+    () => validateShortsConfig({ caption_style: "neon_flashing" }),
+    /Unsupported caption_style "neon_flashing"/
+  );
+
+  // Invalid caption position
+  assert.throws(
+    () => validateShortsConfig({ caption_position: "header" }),
+    /Unsupported caption_position "header"/
+  );
+
+  // Invalid BGM volume
+  assert.throws(
+    () => validateShortsConfig({ bgm: { base_volume: 2.5 } }),
+    /base_volume must be a number between 0 and 1.0/
+  );
+
+  // Invalid BGM ratio
+  assert.throws(
+    () => validateShortsConfig({ bgm: { ducking_ratio: 0.5 } }),
+    /ducking_ratio must be a number >= 1/
+  );
+});
+
+test("Phase 13.1: resolveScenePresentation backward compatibility — safe_zone is null when shorts_config omitted", () => {
+  const legacyScene = {
+    id: "scene-1",
+    purpose: "hook",
+    suggested_duration_seconds: 5,
+    visual_source: "text_card",
+    creative_proposal: {
+      headline: "Legacy Title",
+      on_screen_text: ["Legacy"],
+    },
+  };
+
+  // 16:9 metadata without shorts_config
+  const landscapePres = resolveScenePresentation(legacyScene, { format: "16:9" });
+  assert.equal(landscapePres.safe_zone, null);
+  assert.equal(landscapePres.layout_template, "desktop_landscape");
+
+  // 9:16 metadata without shorts_config
+  const portraitPres = resolveScenePresentation(legacyScene, { format: "9:16" });
+  assert.equal(portraitPres.safe_zone, null);
+  assert.equal(portraitPres.layout_template, "mobile_portrait");
+});
+
+test("Phase 13.1: resolveScenePresentation attaches resolved safe_zone when shorts_config provided", () => {
+  const scene = {
+    id: "scene-1",
+    purpose: "feature_reveal",
+    suggested_duration_seconds: 5,
+    visual_source: "genuine_evidence",
+    creative_proposal: {
+      headline: "Shorts Feature",
+      on_screen_text: ["Revealed"],
+    },
+  };
+
+  const metadata = {
+    format: "9:16",
+    shorts_config: {
+      platform_profile: "youtube_shorts",
+      caption_style: "kinetic_pop",
+    },
+  };
+
+  const pres = resolveScenePresentation(scene, metadata);
+  assert.ok(pres.safe_zone);
+  assert.equal(pres.safe_zone.profile, "youtube_shorts");
+  assert.equal(pres.safe_zone.top, 220);
+  assert.equal(pres.safe_zone.bottom, 360);
+  assert.equal(pres.safe_zone.left, 48);
+  assert.equal(pres.safe_zone.right, 130);
+  assert.equal(pres.safe_zone.safeWidth, 1080 - 48 - 130);
+  assert.equal(pres.safe_zone.safeHeight, 1920 - 220 - 360);
+  assert.equal(pres.safe_zone.paddingCss, "220px 130px 360px 48px");
+});
+
+test("Phase 13.1: Storyboard schema validates valid shorts_config and caption_cues", () => {
+  const schemaPath = path.resolve("schemas/storyboard.schema.json");
+  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+
+  const validStoryboard = {
+    schema_version: "1.0.0",
+    tool: { name: "shipshow", version: "0.2.0" },
+    metadata: {
+      title: "Test Shorts Release",
+      target_duration_seconds: 15,
+      estimated_duration_seconds: 15,
+      tone: "energetic",
+      format: "9:16",
+      brand: {
+        name: "DevPulse",
+        primary_color: "#0F172A",
+        accent_color: "#3B82F6",
+        font: "Inter, sans-serif",
+      },
+      shorts_config: {
+        platform_profile: "tiktok",
+        caption_style: "kinetic_pop",
+        caption_position: "center",
+        bgm: {
+          track: "audio/lofi-beat.wav",
+          base_volume: 0.35,
+          ducking_threshold: 0.08,
+          ducking_ratio: 6.0,
+          attack_ms: 50,
+          release_ms: 350,
+          fade_in_seconds: 0.5,
+          fade_out_seconds: 1.5,
+        },
+      },
+    },
+    review_summary: {
+      status: "pending_review",
+      render_ready: false,
+      total_scenes: 1,
+      scenes_with_evidence: 0,
+      unresolved_evidence_count: 0,
+      unsupported_claims_count: 0,
+      approval_blockers: [],
+    },
+    scenes: [
+      {
+        id: "scene-1",
+        purpose: "hook",
+        suggested_duration_seconds: 5,
+        visual_source: "text_card",
+        evidence_refs: [],
+        related_features: [],
+        claims: [
+          {
+            claim_id: "claim-1",
+            text: "Fast query engine released.",
+            source_type: "release_commit",
+            source_ref: "commit#123",
+            is_grounded: true,
+          },
+        ],
+        creative_proposal: {
+          headline: "Blazing Fast Queries",
+          on_screen_text: ["5x Faster Engine"],
+          voiceover_suggestion: "We just released a brand new query engine.",
+          visual_treatment: "bold_typography",
+          motion_style: "pop",
+        },
+        caption_cues: [
+          {
+            text: "We just released",
+            start: 0.2,
+            end: 1.1,
+            alignment_method: "measured",
+            segment_id: "seg-1",
+            claim_ids: ["claim-1"],
+          },
+          {
+            text: "a brand new query engine.",
+            start: 1.2,
+            end: 3.4,
+            alignment_method: "approximate_syllable",
+            segment_id: "seg-2",
+            claim_ids: ["claim-1"],
+          },
+        ],
+        evidence_sufficiency: "not_required",
+        scene_review_status: "pending_review",
+      },
+    ],
+    unresolved_items: [],
+    warnings: [],
+  };
+
+  const validationErrors = validate(schema, validStoryboard);
+  assert.deepEqual(validationErrors, [], `Schema errors:\n${validationErrors.join("\n")}`);
 });

@@ -56,6 +56,146 @@ export const REFERENCE_VIEWPORTS = Object.freeze({
   },
 });
 
+export const SUPPORTED_PLATFORM_PROFILES = Object.freeze([
+  "universal",
+  "youtube_shorts",
+  "instagram_reels",
+  "tiktok",
+  "linkedin_vertical",
+]);
+
+export const DEFAULT_PLATFORM_PROFILE = "universal";
+
+export const SAFE_ZONE_PROFILES = Object.freeze({
+  universal: Object.freeze({
+    name: "universal",
+    label: "Universal Safe Zone (Conservative Shared Clearance)",
+    top: 280,
+    bottom: 400,
+    left: 48,
+    right: 150,
+    canvasWidth: 1080,
+    canvasHeight: 1920,
+  }),
+  youtube_shorts: Object.freeze({
+    name: "youtube_shorts",
+    label: "YouTube Shorts Clearance",
+    top: 220,
+    bottom: 360,
+    left: 48,
+    right: 130,
+    canvasWidth: 1080,
+    canvasHeight: 1920,
+  }),
+  instagram_reels: Object.freeze({
+    name: "instagram_reels",
+    label: "Instagram Reels Clearance",
+    top: 260,
+    bottom: 380,
+    left: 48,
+    right: 140,
+    canvasWidth: 1080,
+    canvasHeight: 1920,
+  }),
+  tiktok: Object.freeze({
+    name: "tiktok",
+    label: "TikTok Interface Clearance",
+    top: 280,
+    bottom: 400,
+    left: 48,
+    right: 150,
+    canvasWidth: 1080,
+    canvasHeight: 1920,
+  }),
+  linkedin_vertical: Object.freeze({
+    name: "linkedin_vertical",
+    label: "LinkedIn Vertical Clearance",
+    top: 180,
+    bottom: 240,
+    left: 48,
+    right: 48,
+    canvasWidth: 1080,
+    canvasHeight: 1920,
+  }),
+});
+
+/**
+ * Resolves the active safe-zone clearance rectangle for a given platform profile.
+ * Computes responsive available dimensions without hard-clipping visual evidence.
+ *
+ * @param {string} [profileName="universal"] - Platform profile identifier.
+ * @param {object} [customOverrides] - Optional manual overrides for margins.
+ * @returns {object} Safe zone definition with top, bottom, left, right, safeWidth, safeHeight.
+ */
+export function resolveSafeZone(profileName = DEFAULT_PLATFORM_PROFILE, customOverrides = null) {
+  const profileKey = (profileName && SUPPORTED_PLATFORM_PROFILES.includes(profileName))
+    ? profileName
+    : DEFAULT_PLATFORM_PROFILE;
+
+  const base = SAFE_ZONE_PROFILES[profileKey];
+  const top = customOverrides?.top !== undefined ? Math.max(0, customOverrides.top) : base.top;
+  const bottom = customOverrides?.bottom !== undefined ? Math.max(0, customOverrides.bottom) : base.bottom;
+  const left = customOverrides?.left !== undefined ? Math.max(0, customOverrides.left) : base.left;
+  const right = customOverrides?.right !== undefined ? Math.max(0, customOverrides.right) : base.right;
+  const canvasWidth = base.canvasWidth;
+  const canvasHeight = base.canvasHeight;
+
+  const safeWidth = Math.max(100, canvasWidth - left - right);
+  const safeHeight = Math.max(100, canvasHeight - top - bottom);
+
+  return {
+    profile: profileKey,
+    label: base.label,
+    top,
+    bottom,
+    left,
+    right,
+    canvasWidth,
+    canvasHeight,
+    safeWidth,
+    safeHeight,
+    paddingCss: `${top}px ${right}px ${bottom}px ${left}px`,
+  };
+}
+
+/**
+ * Validates a declarative shorts_config configuration object.
+ * Throws an Error with a descriptive message if invalid.
+ *
+ * @param {object} shortsConfig
+ */
+export function validateShortsConfig(shortsConfig) {
+  if (!shortsConfig || typeof shortsConfig !== "object") return;
+
+  if (shortsConfig.platform_profile && !SUPPORTED_PLATFORM_PROFILES.includes(shortsConfig.platform_profile)) {
+    throw new Error(
+      `Unsupported platform_profile "${shortsConfig.platform_profile}". Supported: ${SUPPORTED_PLATFORM_PROFILES.join(", ")}.`
+    );
+  }
+
+  if (shortsConfig.caption_style && !["kinetic_pop", "karaoke_glow", "subtle_clean"].includes(shortsConfig.caption_style)) {
+    throw new Error(
+      `Unsupported caption_style "${shortsConfig.caption_style}". Supported: kinetic_pop, karaoke_glow, subtle_clean.`
+    );
+  }
+
+  if (shortsConfig.caption_position && !["center", "lower_third"].includes(shortsConfig.caption_position)) {
+    throw new Error(
+      `Unsupported caption_position "${shortsConfig.caption_position}". Supported: center, lower_third.`
+    );
+  }
+
+  if (shortsConfig.bgm && typeof shortsConfig.bgm === "object") {
+    const bgm = shortsConfig.bgm;
+    if (bgm.base_volume !== undefined && (typeof bgm.base_volume !== "number" || bgm.base_volume < 0 || bgm.base_volume > 1.0)) {
+      throw new Error(`bgm.base_volume must be a number between 0 and 1.0, got ${bgm.base_volume}.`);
+    }
+    if (bgm.ducking_ratio !== undefined && (typeof bgm.ducking_ratio !== "number" || bgm.ducking_ratio < 1)) {
+      throw new Error(`bgm.ducking_ratio must be a number >= 1, got ${bgm.ducking_ratio}.`);
+    }
+  }
+}
+
 const HEX_COLOR_REGEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 /**
@@ -218,10 +358,19 @@ export function resolveScenePresentation(scene, metadata = {}) {
   const isVertical = (metadata.format || "9:16") === "9:16";
   const defaultLayout = metadata.layout_template || (isVertical ? "mobile_portrait" : "desktop_landscape");
 
+  if (metadata.shorts_config) {
+    validateShortsConfig(metadata.shorts_config);
+  }
+  const safeZone = metadata.shorts_config
+    ? resolveSafeZone(metadata.shorts_config.platform_profile)
+    : null;
+
+  const attachSafeZone = (pres) => ({ ...pres, safe_zone: safeZone });
+
   // If explicit presentation is present on the scene, validate and return it
   if (scene.presentation && typeof scene.presentation === "object") {
     validateScenePresentation(scene.presentation, { sceneId: scene.id, layoutTemplate: defaultLayout });
-    return {
+    return attachSafeZone({
       layout_template: scene.presentation.layout_template || defaultLayout,
       motion: scene.presentation.motion || { type: "static" },
       masks: scene.presentation.masks || [],
@@ -230,7 +379,7 @@ export function resolveScenePresentation(scene, metadata = {}) {
       headline_override: scene.presentation.headline_override || null,
       subtext_override: scene.presentation.subtext_override || null,
       cta_text: scene.presentation.cta_text || null,
-    };
+    });
   }
 
   // --- Backward Compatibility Resolver for Legacy Storyboards ---
@@ -239,7 +388,7 @@ export function resolveScenePresentation(scene, metadata = {}) {
 
   // Legacy FIN OS Pro Scene 2 (Ask AI)
   if (scene.id === "scene-2" && (primaryEv?.evidence_id === "ev-7" || primaryPath.includes("Ask_AI"))) {
-    return {
+    return attachSafeZone({
       layout_template: "mobile_portrait",
       badge_text: "INTELLIGENCE",
       motion: {
@@ -317,7 +466,7 @@ export function resolveScenePresentation(scene, metadata = {}) {
       headline_override: null,
       subtext_override: null,
       cta_text: null,
-    };
+    });
   }
 
   // Legacy FIN OS Pro Scene 3 (Monthly & Annual Reviews)
@@ -326,7 +475,7 @@ export function resolveScenePresentation(scene, metadata = {}) {
     (primaryEv?.evidence_id === "ev-17" || primaryPath.includes("Monthly_report"))
   ) {
     const hasSecondary = scene.evidence_refs?.length > 1;
-    return {
+    return attachSafeZone({
       layout_template: "mobile_portrait",
       badge_text: "ANALYTICS",
       subtext_override: "Monthly Review & Trends • 12-Month Volatility Trajectory",
@@ -340,7 +489,7 @@ export function resolveScenePresentation(scene, metadata = {}) {
       highlights: [],
       headline_override: null,
       cta_text: null,
-    };
+    });
   }
 
   // Legacy FIN OS Pro Scene 4 (Export Statement)
@@ -348,7 +497,7 @@ export function resolveScenePresentation(scene, metadata = {}) {
     scene.id === "scene-4" &&
     (primaryEv?.evidence_id === "ev-16" || primaryPath.includes("Generate_Report"))
   ) {
-    return {
+    return attachSafeZone({
       layout_template: "mobile_portrait",
       badge_text: "EXPORTS",
       motion: {
@@ -380,12 +529,12 @@ export function resolveScenePresentation(scene, metadata = {}) {
       headline_override: null,
       subtext_override: null,
       cta_text: null,
-    };
+    });
   }
 
   // Legacy FIN OS Pro Scene 5 (Outro)
   if (scene.purpose === "summary_outro" && metadata.brand?.name?.includes("FIN OS")) {
-    return {
+    return attachSafeZone({
       layout_template: defaultLayout,
       badge_text: "",
       headline_override: "Explore FIN OS Pro",
@@ -394,7 +543,7 @@ export function resolveScenePresentation(scene, metadata = {}) {
       motion: { type: "static" },
       masks: [],
       highlights: [],
-    };
+    });
   }
 
   // Clean Generic Fallback for All Other Scenes / External Projects
@@ -414,7 +563,7 @@ export function resolveScenePresentation(scene, metadata = {}) {
     derivedSubtext = scene.creative_proposal.on_screen_text.slice(1).join(" • ");
   }
 
-  return {
+  return attachSafeZone({
     layout_template: defaultLayout,
     badge_text: derivedBadge,
     headline_override: null,
@@ -427,5 +576,5 @@ export function resolveScenePresentation(scene, metadata = {}) {
     },
     masks: [],
     highlights: [],
-  };
+  });
 }

@@ -58,6 +58,9 @@
         "timing_policy": {
           "enum": ["warn", "expand", "strict"]
         },
+        "shorts_config": {
+          "$ref": "#/$defs/shortsConfig"
+        },
         "sources": {
           "type": "object",
           "description": "Relative paths or identifiers for source manifests and architecture graphs.",
@@ -270,6 +273,10 @@
             "speech_fits": { "type": "boolean" }
           }
         },
+        "caption_cues": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/captionCue" }
+        },
         "evidence_sufficiency": { "enum": ["sufficient", "insufficient", "not_required"] },
         "scene_review_status": { "enum": ["approved", "pending_review", "flagged"] }
       }
@@ -378,6 +385,69 @@
         "border_radius": { "type": "number", "minimum": 0 },
         "start_time_ratio": { "type": "number", "minimum": 0 },
         "track_with_motion": { "type": "boolean" }
+      }
+    },
+    "shortsConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "platform_profile": {
+          "enum": [
+            "universal",
+            "youtube_shorts",
+            "instagram_reels",
+            "tiktok",
+            "linkedin_vertical"
+          ]
+        },
+        "caption_style": {
+          "enum": [
+            "kinetic_pop",
+            "karaoke_glow",
+            "subtle_clean"
+          ]
+        },
+        "caption_position": {
+          "enum": [
+            "center",
+            "lower_third"
+          ]
+        },
+        "bgm": {
+          "$ref": "#/$defs/shortsBgmConfig"
+        }
+      }
+    },
+    "shortsBgmConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "track": { "type": "string" },
+        "base_volume": { "type": "number", "minimum": 0 },
+        "ducking_threshold": { "type": "number" },
+        "ducking_ratio": { "type": "number", "minimum": 1 },
+        "attack_ms": { "type": "number", "minimum": 0 },
+        "release_ms": { "type": "number", "minimum": 0 },
+        "fade_in_seconds": { "type": "number", "minimum": 0 },
+        "fade_out_seconds": { "type": "number", "minimum": 0 }
+      }
+    },
+    "captionCue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "start", "end", "alignment_method", "segment_id"],
+      "properties": {
+        "text": { "type": "string" },
+        "start": { "type": "number", "minimum": 0 },
+        "end": { "type": "number", "minimum": 0 },
+        "alignment_method": {
+          "enum": ["measured", "approximate_syllable"]
+        },
+        "segment_id": { "type": "string" },
+        "claim_ids": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^claim-\\d+$" }
+        }
       }
     }
   }
