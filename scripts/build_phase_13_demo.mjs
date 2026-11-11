@@ -8,6 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import path from "node:path";
 
 import { computeApprovalSignature } from "./common/utils.mjs";
+import { synthesizeVoiceover } from "./render/narration.mjs";
 import { generateSpeechCuesForStoryboard } from "./render/alignment.mjs";
 import { measurePeakVolumeDb, probeMediaAudio } from "./render/audio.mjs";
 
@@ -88,34 +89,27 @@ const manifest = {
 };
 writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), "utf8");
 
-// 4. Voiceover & Speech Alignment Generation
-console.log("[Step 3/6] Synthesizing voiceover audio & generating speech-cues.json...");
+// 4. Voiceover & Speech Alignment Generation (Kokoro Neural TTS)
+console.log("[Step 3/6] Synthesizing neural voiceover audio & generating speech-cues.json...");
+// Save temporary copy for TTS script
+const tempStoryboardForTts = path.join(storyboardDir, "storyboard-for-tts.json");
+writeFileSync(tempStoryboardForTts, JSON.stringify(storyboard, null, 2), "utf8");
+
+const voiceoverResult = synthesizeVoiceover({
+  storyboardPath: tempStoryboardForTts,
+  storyboard,
+  outputDir: narrationDir,
+  voice: "af_heart",
+  speed: 1.05,
+  force: true,
+});
+
 const audioMap = new Map();
-
-for (const scene of storyboard.scenes) {
-  const wavName = `${scene.id}.wav`;
-  const wavPath = path.join(narrationDir, wavName);
-  const dur = scene.suggested_duration_seconds || 5.0;
-
-  // Synthesize clean spoken narration tone for each scene
-  // Scene 1: 440Hz base harmonic, Scene 2: 494Hz, Scene 3: 523Hz
-  const freq = scene.id === "scene-1" ? 440 : scene.id === "scene-2" ? 494 : 523;
-  spawnSync(
-    "ffmpeg",
-    [
-      "-v", "error", "-y",
-      "-f", "lavfi",
-      "-i", `sine=frequency=${freq}:duration=${(dur - 0.5).toFixed(2)}`,
-      "-af", "afade=t=in:st=0:d=0.2,afade=t=out:st=" + (dur - 1.0).toFixed(2) + ":d=0.5",
-      wavPath,
-    ],
-    { windowsHide: true }
-  );
-
-  audioMap.set(scene.id, {
-    sceneId: scene.id,
-    filePath: wavPath,
-    duration: dur - 0.5,
+for (const cue of voiceoverResult.cues) {
+  audioMap.set(cue.sceneId, {
+    sceneId: cue.sceneId,
+    filePath: cue.filePath || path.join(narrationDir, `${cue.sceneId}.wav`),
+    duration: cue.duration,
   });
 }
 
