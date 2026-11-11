@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { computeSha256 } from "../../scripts/render/adapter.mjs";
+import { computeSha256, generateHyperframesIndexHtml } from "../../scripts/render/adapter.mjs";
 import { computeApprovalSignature } from "../../scripts/common/utils.mjs";
 import { runRenderAdapterCli } from "../helpers/cli.mjs";
 import { makeTempDir } from "../helpers/git-fixture.mjs";
@@ -554,6 +554,167 @@ test("Smoke Test: Real Hyperframes check validation on staged fixture", async ()
   // Verify hyperframes check passes with code 0
   assert.equal(res.status, 0, `hyperframes check failed:\n${res.error ? res.error.message : ""}\n${res.stderr || res.stdout}`);
   assert.match(res.stdout, /Check passed/);
+});
+
+test("Phase 13.2: generateHyperframesIndexHtml applies safe-zone padding and responsive scaling when shorts_config is active", () => {
+  const storyboard = {
+    schema_version: "1.0.0",
+    tool: { name: "storyboard-planner", version: "0.1.0" },
+    metadata: {
+      title: "Shorts Video",
+      target_duration_seconds: 10,
+      estimated_duration_seconds: 10,
+      tone: "fast",
+      format: "9:16",
+      brand: {
+        name: "Acme",
+        primary_color: "#4F46E5",
+        accent_color: "#06B6D4",
+        font: "Inter, sans-serif",
+      },
+      shorts_config: {
+        platform_profile: "youtube_shorts",
+        caption_style: "kinetic_pop",
+      },
+    },
+    review_summary: {
+      status: "approved",
+      render_ready: true,
+      total_scenes: 2,
+      scenes_with_evidence: 1,
+      unresolved_evidence_count: 0,
+      unsupported_claims_count: 0,
+      approval_blockers: [],
+    },
+    scenes: [
+      {
+        id: "scene-1",
+        purpose: "hook",
+        suggested_duration_seconds: 4,
+        visual_source: "text_card",
+        evidence_refs: [],
+        related_features: [],
+        claims: [{ claim_id: "c-1", text: "Intro", source_type: "user_brief", source_ref: "b", is_grounded: true }],
+        creative_proposal: {
+          headline: "Shorts Intro",
+          on_screen_text: ["Shorts Intro"],
+          voiceover_suggestion: "Welcome to YouTube Shorts",
+          visual_treatment: "bold",
+          motion_style: "pop",
+        },
+        evidence_sufficiency: "not_required",
+        scene_review_status: "approved",
+      },
+      {
+        id: "scene-2",
+        purpose: "feature_reveal",
+        suggested_duration_seconds: 6,
+        visual_source: "genuine_evidence",
+        evidence_refs: [{ evidence_id: "ev-1" }],
+        related_features: [{ feature_id: "f-1", capability: "Speed" }],
+        claims: [{ claim_id: "c-2", text: "Speed 5x", source_type: "release_commit", source_ref: "c", is_grounded: true }],
+        creative_proposal: {
+          headline: "Fast Speed",
+          on_screen_text: ["Fast Speed"],
+          voiceover_suggestion: "See the speed",
+          visual_treatment: "mockup",
+          motion_style: "drift",
+        },
+        evidence_sufficiency: "sufficient",
+        scene_review_status: "approved",
+      },
+    ],
+    unresolved_items: [],
+    warnings: [],
+  };
+
+  const stagedAssetMap = new Map([["ev-1", "evidence/ev-1.png"]]);
+  const html = generateHyperframesIndexHtml(storyboard, stagedAssetMap);
+
+  // 1. Root & scene class
+  assert.match(html, /<div id="root" class="has-safe-zone"/);
+  assert.match(html, /<section class="scene clip scene-card-center has-safe-zone"/);
+  assert.match(html, /<section class="scene clip scene-card-app has-safe-zone"/);
+
+  // 2. YouTube Shorts safe-zone dimensions: top 220, right 130, bottom 360, left 48 -> safeWidth: 902, safeHeight: 1340, stageHeight: 1180
+  assert.match(html, /--safe-padding: 220px 130px 360px 48px;/);
+  assert.match(html, /--safe-width: 902px;/);
+  assert.match(html, /--safe-height: 1340px;/);
+  assert.match(html, /--safe-stage-height: 1180px;/);
+
+  // 3. Responsive mockup constraints
+  assert.match(html, /style="max-width: 902px; max-height: 1180px;"/);
+
+  // 4. Header block positioned in safe area
+  assert.match(html, /top: 220px;/);
+  assert.match(html, /left: 48px;/);
+  assert.match(html, /right: 130px;/);
+});
+
+test("Phase 13.2: generateHyperframesIndexHtml preserves unpadded legacy styling for 16:9 and unconfigured 9:16 storyboards", () => {
+  const stagedAssetMap = new Map([["ev-1", "evidence/ev-1.png"]]);
+
+  // Unconfigured 9:16
+  const unconfigured916 = {
+    schema_version: "1.0.0",
+    tool: { name: "storyboard-planner", version: "0.1.0" },
+    metadata: {
+      title: "Legacy 9:16",
+      target_duration_seconds: 5,
+      estimated_duration_seconds: 5,
+      format: "9:16",
+    },
+    review_summary: { status: "approved", render_ready: true, approval_blockers: [] },
+    scenes: [
+      {
+        id: "scene-1",
+        purpose: "feature_reveal",
+        suggested_duration_seconds: 5,
+        visual_source: "genuine_evidence",
+        evidence_refs: [{ evidence_id: "ev-1" }],
+        related_features: [],
+        claims: [{ claim_id: "c-1", text: "Legacy", source_type: "user_brief", source_ref: "b", is_grounded: true }],
+        creative_proposal: { headline: "Legacy Scene", on_screen_text: ["Legacy"] },
+      },
+    ],
+  };
+
+  const html916 = generateHyperframesIndexHtml(unconfigured916, stagedAssetMap);
+  assert.doesNotMatch(html916, /class="has-safe-zone"/);
+  assert.doesNotMatch(html916, /--safe-padding/);
+  assert.doesNotMatch(html916, /--safe-stage-height/);
+  assert.match(html916, /<div class="phone-mockup phone-entrance">/);
+  assert.doesNotMatch(html916, /phone-mockup phone-entrance" style="max-width/);
+
+  // Legacy 16:9
+  const legacy169 = {
+    schema_version: "1.0.0",
+    tool: { name: "storyboard-planner", version: "0.1.0" },
+    metadata: {
+      title: "Legacy 16:9",
+      target_duration_seconds: 5,
+      estimated_duration_seconds: 5,
+      format: "16:9",
+    },
+    review_summary: { status: "approved", render_ready: true, approval_blockers: [] },
+    scenes: [
+      {
+        id: "scene-1",
+        purpose: "feature_reveal",
+        suggested_duration_seconds: 5,
+        visual_source: "genuine_evidence",
+        evidence_refs: [{ evidence_id: "ev-1" }],
+        related_features: [],
+        claims: [{ claim_id: "c-1", text: "Landscape", source_type: "user_brief", source_ref: "b", is_grounded: true }],
+        creative_proposal: { headline: "Landscape Scene", on_screen_text: ["Landscape"] },
+      },
+    ],
+  };
+
+  const html169 = generateHyperframesIndexHtml(legacy169, stagedAssetMap);
+  assert.doesNotMatch(html169, /class="has-safe-zone"/);
+  assert.doesNotMatch(html169, /--safe-padding/);
+  assert.doesNotMatch(html169, /--safe-stage-height/);
 });
 
 

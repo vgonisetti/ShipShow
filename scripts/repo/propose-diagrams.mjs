@@ -13,6 +13,7 @@
 //   * Deterministic node coordinates and animation sequencing for both 16:9 and 9:16.
 
 import { validateMotionScene } from "../render/motion-scene.mjs";
+import { resolveSafeZone } from "../render/presentation.mjs";
 
 export const MAX_DIAGRAM_NODES = 7;
 export const MIN_DIAGRAM_NODES = 2;
@@ -77,12 +78,43 @@ export function layoutLandscapeNodes(nodes, W = 1920, H = 1080) {
  * Calculates responsive node coordinates for portrait (9:16, 1080x1920)
  * using a top-to-bottom vertical flow.
  */
-export function layoutPortraitNodes(nodes, W = 1080, H = 1920) {
-  const nodeW = 480;
-  const nodeH = 140;
+export function layoutPortraitNodes(nodes, W = 1080, H = 1920, options = {}) {
+  const safe = options?.safeZone || (options?.top !== undefined ? options : null);
   const numNodes = Math.max(nodes.length, 1);
+
+  if (safe) {
+    // Platform Safe-Zone bounded layout (Phase 13.2)
+    const topBound = safe.top + 90; // header / title clearance inside safe zone
+    const bottomBound = H - safe.bottom - 30; // clearance from bottom platform UI
+    const availableH = Math.max(200, bottomBound - topBound);
+
+    // Responsive node width: capped to safeWidth minus margin, centered in safe zone
+    const maxAllowedW = Math.min(480, safe.safeWidth - 40);
+    const nodeW = Math.max(240, maxAllowedW);
+
+    // Responsive node height & spacing: scale down when node count increases to avoid overlaps
+    const rawStep = availableH / numNodes;
+    const nodeH = Math.max(70, Math.min(140, Math.floor(rawStep * 0.72)));
+    const stepY = availableH / numNodes;
+
+    // Center horizontally within the safe zone
+    const centerX = safe.left + Math.round(safe.safeWidth / 2);
+    const nodeX = Math.round(centerX - nodeW / 2);
+
+    return nodes.map((node, idx) => ({
+      ...node,
+      x: nodeX,
+      y: Math.round(topBound + idx * stepY),
+      width: nodeW,
+      height: nodeH,
+    }));
+  }
+
+  // Legacy layout (no safe zone specified)
+  const nodeW = 480;
   const availableH = H - 560; // leave room for title and callout
   const stepY = availableH / numNodes;
+  const nodeH = stepY < 140 ? Math.max(70, Math.floor(stepY * 0.75)) : 140;
 
   return nodes.map((node, idx) => ({
     ...node,
@@ -109,8 +141,9 @@ function iconForType(type) {
 
 // ─── Candidate Scene 1: Component Dependency Map ─────────────────────────────
 
-export function buildComponentDependencyScene(graph, { format = "16:9", duration = 5 } = {}) {
+export function buildComponentDependencyScene(graph, { format = "16:9", duration = 5, safeZone = null, shortsConfig = null } = {}) {
   const isPortrait = format === "9:16";
+  const resolvedSafeZone = safeZone || (isPortrait && shortsConfig ? resolveSafeZone(shortsConfig.platform_profile) : null);
   const W = isPortrait ? 1080 : 1920;
   const H = isPortrait ? 1920 : 1080;
 
@@ -130,7 +163,7 @@ export function buildComponentDependencyScene(graph, { format = "16:9", duration
   }));
 
   const positionedNodes = isPortrait
-    ? layoutPortraitNodes(rawNodes, W, H)
+    ? layoutPortraitNodes(rawNodes, W, H, { safeZone: resolvedSafeZone })
     : layoutLandscapeNodes(rawNodes, W, H);
 
   // Relevant edges between selected nodes
@@ -199,7 +232,7 @@ export function buildComponentDependencyScene(graph, { format = "16:9", duration
 
 // ─── Candidate Scene 2: Event / API Flow (Runtime Evidence Only) ──────────────
 
-export function buildEventFlowScene(graph, { format = "16:9", duration = 5 } = {}) {
+export function buildEventFlowScene(graph, { format = "16:9", duration = 5, safeZone = null, shortsConfig = null } = {}) {
   // Guard: ONLY build if runtime data flow relationships exist
   const runtimeRels = graph.relationships.filter((r) => r.category === "runtime_data_flow");
   if (runtimeRels.length === 0) {
@@ -211,6 +244,7 @@ export function buildEventFlowScene(graph, { format = "16:9", duration = 5 } = {
   }
 
   const isPortrait = format === "9:16";
+  const resolvedSafeZone = safeZone || (isPortrait && shortsConfig ? resolveSafeZone(shortsConfig.platform_profile) : null);
   const W = isPortrait ? 1080 : 1920;
   const H = isPortrait ? 1920 : 1080;
 
@@ -237,7 +271,7 @@ export function buildEventFlowScene(graph, { format = "16:9", duration = 5 } = {
   }));
 
   const positionedNodes = isPortrait
-    ? layoutPortraitNodes(rawNodes, W, H)
+    ? layoutPortraitNodes(rawNodes, W, H, { safeZone: resolvedSafeZone })
     : layoutLandscapeNodes(rawNodes, W, H);
 
   const rawEdges = [];
@@ -316,8 +350,9 @@ export function buildEventFlowScene(graph, { format = "16:9", duration = 5 } = {
 
 // ─── Candidate Scene 3: Release-Change Impact Map ─────────────────────────────
 
-export function buildImpactMapScene(graph, { format = "16:9", duration = 5 } = {}) {
+export function buildImpactMapScene(graph, { format = "16:9", duration = 5, safeZone = null, shortsConfig = null } = {}) {
   const isPortrait = format === "9:16";
+  const resolvedSafeZone = safeZone || (isPortrait && shortsConfig ? resolveSafeZone(shortsConfig.platform_profile) : null);
   const W = isPortrait ? 1080 : 1920;
   const H = isPortrait ? 1920 : 1080;
 
@@ -344,7 +379,7 @@ export function buildImpactMapScene(graph, { format = "16:9", duration = 5 } = {
   });
 
   const positionedNodes = isPortrait
-    ? layoutPortraitNodes(rawNodes, W, H)
+    ? layoutPortraitNodes(rawNodes, W, H, { safeZone: resolvedSafeZone })
     : layoutLandscapeNodes(rawNodes, W, H);
 
   const rawEdges = graph.relationships
@@ -422,11 +457,11 @@ export function buildImpactMapScene(graph, { format = "16:9", duration = 5 } = {
 /**
  * Convenience helper to generate all candidate diagram proposals.
  */
-export function proposeDiagramScenes(graph, { format = "16:9" } = {}) {
+export function proposeDiagramScenes(graph, { format = "16:9", safeZone = null, shortsConfig = null } = {}) {
   return {
-    dependency_map: buildComponentDependencyScene(graph, { format }),
-    event_flow: buildEventFlowScene(graph, { format }),
-    impact_map: buildImpactMapScene(graph, { format }),
+    dependency_map: buildComponentDependencyScene(graph, { format, safeZone, shortsConfig }),
+    event_flow: buildEventFlowScene(graph, { format, safeZone, shortsConfig }),
+    impact_map: buildImpactMapScene(graph, { format, safeZone, shortsConfig }),
   };
 }
 
@@ -438,6 +473,7 @@ export function proposeDiagramScenes(graph, { format = "16:9" } = {}) {
  */
 export function buildDraftStoryboard(graph, proposals, options = {}) {
   const format = typeof options === "string" ? options : (options?.format || "16:9");
+  const shortsConfig = typeof options === "object" ? (options?.shorts_config || options?.shortsConfig || null) : null;
   const scenes = [];
   let sceneCounter = 1;
   let claimCounter = 1;
@@ -547,6 +583,7 @@ export function buildDraftStoryboard(graph, proposals, options = {}) {
       tone: "technical, analytical, precise",
       format,
       layout_template: format === "9:16" ? "mobile_portrait" : "desktop_landscape",
+      ...(shortsConfig ? { shorts_config: shortsConfig } : {}),
       brand: {
         name: graph.repository.path,
         primary_color: "#0F172A",

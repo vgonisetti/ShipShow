@@ -33,6 +33,7 @@ import {
   SUPPORTED_HIGHLIGHT_TYPES,
   SUPPORTED_LAYOUT_TEMPLATES,
   SUPPORTED_MOTION_TYPES,
+  resolveSafeZone,
   resolveScenePresentation,
   validateScenePresentation,
 } from "./presentation.mjs";
@@ -596,6 +597,11 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
   const width = isVertical ? 1080 : 1920;
   const height = isVertical ? 1920 : (globalFormat === "1:1" ? 1080 : 1080);
 
+  // Platform safe-zone resolution (Phase 13.1 / Phase 13.2)
+  const safeZone = (isVertical && m.shorts_config)
+    ? resolveSafeZone(m.shorts_config.platform_profile)
+    : null;
+
   const sceneHtmls = [];
   const audioElements = [];
   const dynamicKeyframes = [];
@@ -605,6 +611,7 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
     const scene = storyboard.scenes[i];
     const dur = scene.suggested_duration_seconds;
     const pres = resolveScenePresentation(scene, m);
+    const activeSafeZone = pres.safe_zone || safeZone;
 
     // Audio cue staging
     if (stagedAudioMap && stagedAudioMap.has(scene.id)) {
@@ -805,9 +812,12 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
 
       // Template framing
       const template = pres.layout_template || defaultTemplate;
+      const responsiveStyle = activeSafeZone
+        ? ` style="max-width: ${activeSafeZone.safeWidth}px; max-height: ${Math.max(100, activeSafeZone.safeHeight - 160)}px;"`
+        : "";
       if (template === "browser_window") {
         visualContent = `
-          <div class="browser-window browser-entrance">
+          <div class="browser-window browser-entrance"${responsiveStyle}>
             <div class="browser-titlebar">
               <div class="browser-dots">
                 <span class="dot dot-close"></span>
@@ -828,7 +838,7 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
         `;
       } else if (template === "desktop_landscape") {
         visualContent = `
-          <div class="desktop-card desktop-entrance">
+          <div class="desktop-card desktop-entrance"${responsiveStyle}>
             <div class="desktop-viewport">
               ${mediaHtml}
               ${fixedMasksHtml}
@@ -838,7 +848,7 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
         `;
       } else if (template === "frameless") {
         visualContent = `
-          <div class="frameless-container">
+          <div class="frameless-container"${responsiveStyle}>
             ${mediaHtml}
             ${fixedMasksHtml}
             ${fixedHighlightsHtml}
@@ -847,7 +857,7 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
       } else {
         // Default: mobile_portrait
         visualContent = `
-          <div class="phone-mockup phone-entrance">
+          <div class="phone-mockup phone-entrance"${responsiveStyle}>
             <div class="phone-speaker"></div>
             <div class="phone-screen">
               ${mediaHtml}
@@ -901,7 +911,7 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
     if (isVertical) {
       if (scene.purpose === "hook" || scene.purpose === "summary_outro") {
         sceneHtmls.push(`
-    <section class="scene clip scene-card-center" id="${escapeHtml(scene.id)}" data-start="${currentTime}" data-duration="${dur}">
+    <section class="scene clip scene-card-center${activeSafeZone ? " has-safe-zone" : ""}" id="${escapeHtml(scene.id)}" data-start="${currentTime}" data-duration="${dur}">
       <div class="ambient-glow"></div>
       <div class="intro-outro-box">
         ${badgeText ? `<div class="scene-badge">${badgeText}</div>` : ""}
@@ -913,14 +923,14 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
         `);
       } else {
         sceneHtmls.push(`
-    <section class="scene clip scene-card-app" id="${escapeHtml(scene.id)}" data-start="${currentTime}" data-duration="${dur}">
+    <section class="scene clip scene-card-app${activeSafeZone ? " has-safe-zone" : ""}" id="${escapeHtml(scene.id)}" data-start="${currentTime}" data-duration="${dur}">
       <div class="ambient-glow"></div>
       <header class="app-header-block">
         ${badgeText ? `<div class="scene-badge">${badgeText}</div>` : ""}
         <h2 class="scene-headline">${headline}</h2>
         ${subtext ? `<p class="scene-subtext">${subtext}</p>` : ""}
       </header>
-      <div class="phone-stage stage-container">
+      <div class="phone-stage stage-container"${activeSafeZone ? ` style="max-width: ${activeSafeZone.safeWidth}px; max-height: ${Math.max(100, activeSafeZone.safeHeight - 160)}px;"` : ""}>
         ${visualContent}
       </div>
     </section>
@@ -974,6 +984,16 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
       --font-family: ${escapeHtml(brand.font || "Inter, system-ui, sans-serif")};
       --canvas-width: ${width}px;
       --canvas-height: ${height}px;
+      ${safeZone ? `
+      --safe-top: ${safeZone.top}px;
+      --safe-bottom: ${safeZone.bottom}px;
+      --safe-left: ${safeZone.left}px;
+      --safe-right: ${safeZone.right}px;
+      --safe-width: ${safeZone.safeWidth}px;
+      --safe-height: ${safeZone.safeHeight}px;
+      --safe-stage-height: ${Math.max(100, safeZone.safeHeight - 160)}px;
+      --safe-padding: ${safeZone.paddingCss};
+      ` : ""}
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -1377,13 +1397,91 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
       from { transform: translateY(20px); opacity: 0; }
       to { transform: translateY(0); opacity: 1; }
     }
-
+${safeZone ? `
+    /* Platform Safe-Zone Responsive Layout (Phase 13.2) */
+    .has-safe-zone {
+      --safe-top: ${safeZone.top}px;
+      --safe-bottom: ${safeZone.bottom}px;
+      --safe-left: ${safeZone.left}px;
+      --safe-right: ${safeZone.right}px;
+      --safe-width: ${safeZone.safeWidth}px;
+      --safe-height: ${safeZone.safeHeight}px;
+      --safe-stage-height: ${Math.max(100, safeZone.safeHeight - 160)}px;
+      --safe-padding: ${safeZone.paddingCss};
+    }
+    .has-safe-zone.scene,
+    .has-safe-zone .scene-card-app {
+      padding: ${safeZone.paddingCss};
+      box-sizing: border-box;
+    }
+    .has-safe-zone .app-header-block {
+      top: ${safeZone.top}px;
+      left: ${safeZone.left}px;
+      right: ${safeZone.right}px;
+      height: 160px;
+      padding: 0 20px;
+    }
+    .has-safe-zone .scene-headline {
+      font-size: 44px;
+      line-height: 1.15;
+    }
+    .has-safe-zone .scene-subtext {
+      font-size: 20px;
+      line-height: 1.3;
+      margin-top: 6px;
+    }
+    .has-safe-zone .phone-stage,
+    .has-safe-zone .stage-container {
+      top: ${safeZone.top + 160}px;
+      left: ${safeZone.left}px;
+      right: ${safeZone.right}px;
+      bottom: ${safeZone.bottom}px;
+    }
+    .has-safe-zone .phone-mockup {
+      width: auto;
+      height: auto;
+      max-width: ${safeZone.safeWidth}px;
+      max-height: ${Math.max(100, safeZone.safeHeight - 160)}px;
+      aspect-ratio: 780 / 1510;
+      border-radius: 40px;
+      box-sizing: border-box;
+    }
+    .has-safe-zone .browser-window,
+    .has-safe-zone .desktop-card,
+    .has-safe-zone .frameless-container {
+      width: 100%;
+      height: auto;
+      max-width: ${safeZone.safeWidth}px;
+      max-height: ${Math.max(100, safeZone.safeHeight - 160)}px;
+    }
+    .has-safe-zone .intro-outro-box {
+      padding: ${safeZone.paddingCss};
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+    .has-safe-zone .hero-headline {
+      font-size: 52px;
+    }
+    .has-safe-zone .hero-subtext {
+      font-size: 22px;
+    }
+    .has-safe-zone .hero-features-row {
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: ${safeZone.safeWidth}px;
+    }
+    .has-safe-zone .ms-header {
+      top: ${safeZone.top}px;
+      left: ${safeZone.left}px;
+      right: ${safeZone.right}px;
+    }
+` : ""}
     /* Dynamic Generated Keyframes */
 ${dynamicKeyframes.join("\n")}
   </style>
 </head>
 <body>
-  <div id="root" data-composition-id="main" data-no-timeline data-start="0" data-duration="${totalDuration}" data-width="${width}" data-height="${height}">
+  <div id="root"${safeZone ? ' class="has-safe-zone"' : ""} data-composition-id="main" data-no-timeline data-start="0" data-duration="${totalDuration}" data-width="${width}" data-height="${height}">
 ${audioElements.length > 0 ? "    " + audioElements.join("\n    ") + "\n" : ""}${sceneHtmls.join("\n")}
   </div>
 </body>

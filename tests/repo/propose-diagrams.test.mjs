@@ -10,8 +10,10 @@ import { fileURLToPath } from "node:url";
 import {
   proposeDiagramScenes,
   buildDraftStoryboard,
+  layoutPortraitNodes,
   MAX_DIAGRAM_NODES,
 } from "../../scripts/repo/propose-diagrams.mjs";
+import { resolveSafeZone, SUPPORTED_PLATFORM_PROFILES } from "../../scripts/render/presentation.mjs";
 import { validateMotionScene } from "../../scripts/render/motion-scene.mjs";
 import { validate } from "../helpers/validate-schema.mjs";
 import { STORYBOARD_SCHEMA } from "../helpers/cli.mjs";
@@ -217,4 +219,116 @@ test("Ambiguity Propagation: ambiguous relationships are surfaced in storyboard 
   assert.ok(
     storyboard.review_summary.approval_blockers.some((b) => b.includes("ambiguous architecture relationships"))
   );
+});
+
+test("Phase 13.2: Portrait Diagram Layout with Safe Zone stays strictly within platform clearance coordinates", () => {
+  const rawNodes = [
+    { id: "node-1", label: "Web\\n(webapp)", type: "webapp", fill: "#1E293B", stroke: "#3B82F6" },
+    { id: "node-2", label: "API Gateway\\n(service)", type: "service", fill: "#1E293B", stroke: "#3B82F6" },
+    { id: "node-3", label: "Worker\\n(worker)", type: "worker", fill: "#1E293B", stroke: "#3B82F6" },
+    { id: "node-4", label: "Database\\n(database)", type: "database", fill: "#1E293B", stroke: "#3B82F6" },
+  ];
+
+  for (const profile of SUPPORTED_PLATFORM_PROFILES) {
+    const safeZone = resolveSafeZone(profile);
+    const positioned = layoutPortraitNodes(rawNodes, 1080, 1920, { safeZone });
+
+    assert.equal(positioned.length, rawNodes.length);
+
+    for (const node of positioned) {
+      // Must be horizontally within the safe zone
+      assert.ok(
+        node.x >= safeZone.left,
+        `Profile ${profile}: Node ${node.id} x (${node.x}) >= safeZone.left (${safeZone.left})`
+      );
+      assert.ok(
+        node.x + node.width <= 1080 - safeZone.right,
+        `Profile ${profile}: Node ${node.id} right edge (${node.x + node.width}) <= safeZone right limit (${1080 - safeZone.right})`
+      );
+
+      // Must be vertically within the safe zone
+      assert.ok(
+        node.y >= safeZone.top,
+        `Profile ${profile}: Node ${node.id} y (${node.y}) >= safeZone.top (${safeZone.top})`
+      );
+      assert.ok(
+        node.y + node.height <= 1920 - safeZone.bottom,
+        `Profile ${profile}: Node ${node.id} bottom edge (${node.y + node.height}) <= safeZone bottom limit (${1920 - safeZone.bottom})`
+      );
+
+      // Labels and identity preserved verbatim
+      const original = rawNodes.find((r) => r.id === node.id);
+      assert.equal(node.label, original.label);
+      assert.equal(node.type, original.type);
+    }
+  }
+});
+
+test("Phase 13.2: Portrait Diagram Layout scales node height and spacing responsively for large node counts", () => {
+  const denseNodes = [];
+  for (let i = 1; i <= 7; i++) {
+    denseNodes.push({
+      id: `svc-${i}`,
+      label: `Service ${i}\\n(worker)`,
+      type: "worker",
+      fill: "#1E293B",
+      stroke: "#10B981",
+    });
+  }
+
+  const safeZone = resolveSafeZone("universal");
+  const positioned = layoutPortraitNodes(denseNodes, 1080, 1920, { safeZone });
+
+  assert.equal(positioned.length, 7);
+
+  // Assert that nodes scale down responsively and do not overlap
+  for (let i = 0; i < positioned.length - 1; i++) {
+    const curr = positioned[i];
+    const next = positioned[i + 1];
+    assert.ok(
+      curr.y + curr.height <= next.y,
+      `Node ${curr.id} (bottom: ${curr.y + curr.height}) must not overlap next node ${next.id} (top: ${next.y})`
+    );
+  }
+
+  // All nodes must be within universal safe bounds
+  for (const node of positioned) {
+    assert.ok(node.y >= safeZone.top, `Node ${node.id} y >= safeZone.top`);
+    assert.ok(node.y + node.height <= 1920 - safeZone.bottom, `Node ${node.id} bottom <= 1920 - safeZone.bottom`);
+    assert.ok(node.x >= safeZone.left, `Node ${node.id} x >= safeZone.left`);
+    assert.ok(node.x + node.width <= 1080 - safeZone.right, `Node ${node.id} right <= 1080 - safeZone.right`);
+  }
+});
+
+test("Phase 13.2: proposeDiagramScenes and buildDraftStoryboard support shorts_config with safe-zone clearance", () => {
+  const graph = createMockArchitectureGraph({ includeRuntimeFlows: true, componentCount: 4 });
+  const shortsConfig = {
+    platform_profile: "tiktok",
+    caption_style: "kinetic_pop",
+  };
+
+  const proposals = proposeDiagramScenes(graph, {
+    format: "9:16",
+    shortsConfig,
+  });
+
+  const safeZone = resolveSafeZone("tiktok");
+  const depScene = proposals.dependency_map.motion_scene;
+
+  // Nodes must be within TikTok clearance
+  for (const node of depScene.nodes) {
+    assert.ok(node.x >= safeZone.left, `depScene node ${node.id} x >= tiktok left`);
+    assert.ok(node.x + node.width <= 1080 - safeZone.right, `depScene node ${node.id} right <= tiktok right`);
+    assert.ok(node.y >= safeZone.top, `depScene node ${node.id} y >= tiktok top`);
+    assert.ok(node.y + node.height <= 1920 - safeZone.bottom, `depScene node ${node.id} bottom <= tiktok bottom`);
+  }
+
+  const storyboard = buildDraftStoryboard(graph, proposals, {
+    format: "9:16",
+    shorts_config: shortsConfig,
+  });
+
+  assert.deepEqual(storyboard.metadata.shorts_config, shortsConfig);
+  assert.equal(storyboard.metadata.format, "9:16");
+  assert.equal(storyboard.metadata.layout_template, "mobile_portrait");
 });
