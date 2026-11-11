@@ -587,6 +587,164 @@ export function generateCompositionBriefMarkdown(storyboard, stagedAssetMap, ver
   return lines.join("\n");
 }
 
+/**
+ * Builds kinetic HTML elements and animated CSS keyframes for a scene's caption cues.
+ *
+ * @param {object} params
+ * @param {object} params.scene - Scene object with caption_cues.
+ * @param {number} params.dur - Suggested scene duration in seconds.
+ * @param {object} [params.shortsConfig] - Storyboard shorts_config.
+ * @param {Array<string>} params.dynamicKeyframes - Collector for generated CSS keyframes.
+ * @param {boolean} [params.hasAudio=true] - Whether narration audio is present.
+ * @returns {string} HTML markup for the kinetic caption container.
+ */
+export function buildSceneCaptionElements({ scene, dur, shortsConfig, dynamicKeyframes, hasAudio = true }) {
+  const cues = scene.caption_cues;
+  if (!Array.isArray(cues) || cues.length === 0) {
+    return "";
+  }
+
+  const captionStyle = shortsConfig?.caption_style || "kinetic_pop";
+  const rawPos = shortsConfig?.caption_position;
+  const captionPos = rawPos === "center" ? "center" : (rawPos === "top" ? "top" : "lower_third");
+  const audioOffset = hasAudio ? 0.15 : 0;
+
+  // Group cues by segment_id
+  const segmentMap = new Map();
+  for (const cue of cues) {
+    const sId = cue.segment_id || "seg-1";
+    if (!segmentMap.has(sId)) {
+      segmentMap.set(sId, {
+        id: sId,
+        cues: [],
+        start: cue.start,
+        end: cue.end,
+      });
+    }
+    const seg = segmentMap.get(sId);
+    seg.cues.push(cue);
+    seg.start = Math.min(seg.start, cue.start);
+    seg.end = Math.max(seg.end, cue.end);
+  }
+
+  const segments = Array.from(segmentMap.values());
+  const segmentHtmls = [];
+
+  for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+    const seg = segments[sIdx];
+    const segAnimName = `seg-${scene.id}-${seg.id}`;
+
+    // Timeline percentages within the scene
+    const segStart = audioOffset + seg.start;
+    const segEnd = audioOffset + seg.end + 0.15; // brief hold after spoken
+    const p0 = Math.max(0, Math.min(100, (segStart / dur) * 100));
+    const p1 = Math.max(0, Math.min(100, ((segStart + 0.05) / dur) * 100));
+    const p2 = Math.max(0, Math.min(100, ((segEnd - 0.05) / dur) * 100));
+    const p3 = Math.max(0, Math.min(100, (segEnd / dur) * 100));
+
+    dynamicKeyframes.push(`
+      @keyframes ${segAnimName} {
+        0%, ${p0.toFixed(2)}% { opacity: 0; transform: translateY(8px); visibility: hidden; }
+        ${p1.toFixed(2)}% { opacity: 1; transform: translateY(0); visibility: visible; }
+        ${p2.toFixed(2)}% { opacity: 1; transform: translateY(0); visibility: visible; }
+        ${p3.toFixed(2)}%, 100% { opacity: 0; transform: translateY(-8px); visibility: hidden; }
+      }
+    `);
+
+    const wordHtmls = [];
+    for (let wIdx = 0; wIdx < seg.cues.length; wIdx++) {
+      const cue = seg.cues[wIdx];
+      const wordAnimName = `word-${scene.id}-${seg.id}-${wIdx}`;
+      const wStart = audioOffset + cue.start;
+      const wEnd = audioOffset + cue.end;
+
+      const wp0 = Math.max(0, Math.min(100, (wStart / dur) * 100));
+      const wp1 = Math.max(0, Math.min(100, (wEnd / dur) * 100));
+      const wpLead = Math.min(wp1, wp0 + 0.4);
+      const wpTrail = Math.min(100, wp1 + 0.4);
+
+      if (captionStyle === "karaoke_glow") {
+        dynamicKeyframes.push(`
+          @keyframes ${wordAnimName} {
+            0%, ${wp0.toFixed(2)}% {
+              color: rgba(255, 255, 255, 0.45);
+              text-shadow: none;
+              transform: scale(1);
+            }
+            ${wpLead.toFixed(2)}%, ${wp1.toFixed(2)}% {
+              color: #60A5FA;
+              text-shadow: 0 0 25px #3B82F6, 0 0 50px rgba(59, 130, 246, 0.6);
+              transform: scale(1.08);
+            }
+            ${wpTrail.toFixed(2)}%, 100% {
+              color: #F1F5F9;
+              text-shadow: none;
+              transform: scale(1);
+            }
+          }
+        `);
+      } else if (captionStyle === "subtle_clean") {
+        dynamicKeyframes.push(`
+          @keyframes ${wordAnimName} {
+            0%, ${wp0.toFixed(2)}% {
+              color: rgba(255, 255, 255, 0.5);
+              background: transparent;
+            }
+            ${wpLead.toFixed(2)}%, ${wp1.toFixed(2)}% {
+              color: #FFFFFF;
+              background: rgba(59, 130, 246, 0.3);
+            }
+            ${wpTrail.toFixed(2)}%, 100% {
+              color: rgba(255, 255, 255, 0.85);
+              background: transparent;
+            }
+          }
+        `);
+      } else {
+        // Default: kinetic_pop
+        dynamicKeyframes.push(`
+          @keyframes ${wordAnimName} {
+            0%, ${wp0.toFixed(2)}% {
+              color: rgba(255, 255, 255, 0.45);
+              transform: scale(1);
+              text-shadow: none;
+            }
+            ${wpLead.toFixed(2)}%, ${wp1.toFixed(2)}% {
+              color: #FACC15;
+              transform: scale(1.15);
+              text-shadow: 0 0 24px rgba(250, 204, 21, 0.65), 0 2px 8px rgba(0, 0, 0, 0.8);
+            }
+            ${wpTrail.toFixed(2)}%, 100% {
+              color: #FFFFFF;
+              transform: scale(1);
+              text-shadow: none;
+            }
+          }
+        `);
+      }
+
+      const claimAttr = cue.claim_ids?.length > 0 ? ` data-claim-ids="${escapeHtml(cue.claim_ids.join(","))}"` : "";
+      const methodAttr = ` data-alignment="${escapeHtml(cue.alignment_method || "approximate_syllable")}"`;
+
+      wordHtmls.push(
+        `<span class="caption-word word-${wIdx}" style="animation: ${wordAnimName} ${dur}s ease-in-out both;"${claimAttr}${methodAttr}>${escapeHtml(cue.text)}</span>`
+      );
+    }
+
+    segmentHtmls.push(`
+      <div class="caption-segment segment-${escapeHtml(seg.id)}" style="animation: ${segAnimName} ${dur}s ease-in-out both;">
+        ${wordHtmls.join(" ")}
+      </div>
+    `);
+  }
+
+  return `
+    <div class="shorts-caption-container caption-style-${escapeHtml(captionStyle)} caption-pos-${escapeHtml(captionPos)}">
+      ${segmentHtmls.join("\n      ")}
+    </div>
+  `;
+}
+
 export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedAudioMap = new Map()) {
   const m = storyboard.metadata;
   const brand = m.brand || {};
@@ -628,7 +786,20 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
     // ── animated_diagram: delegate entirely to the motion scene engine ──────
     if (scene.visual_source === "animated_diagram") {
       try {
-        const motionSectionHtml = renderMotionSceneSection(scene, m, currentTime, isVertical);
+        let motionSectionHtml = renderMotionSceneSection(scene, m, currentTime, isVertical);
+        if (isVertical && Array.isArray(scene.caption_cues) && scene.caption_cues.length > 0) {
+          const hasAudio = Boolean(stagedAudioMap && stagedAudioMap.has(scene.id));
+          const captionHtml = buildSceneCaptionElements({
+            scene,
+            dur,
+            shortsConfig: m.shorts_config,
+            dynamicKeyframes,
+            hasAudio,
+          });
+          if (captionHtml) {
+            motionSectionHtml = motionSectionHtml.replace("</section>", `${captionHtml}\n    </section>`);
+          }
+        }
         sceneHtmls.push(motionSectionHtml);
       } catch (err) {
         // Already validated in Gate A; surface any runtime generation error clearly
@@ -908,6 +1079,17 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
       `;
     }
 
+    const hasAudio = Boolean(stagedAudioMap && stagedAudioMap.has(scene.id));
+    const captionHtml = isVertical && Array.isArray(scene.caption_cues) && scene.caption_cues.length > 0
+      ? buildSceneCaptionElements({
+          scene,
+          dur,
+          shortsConfig: m.shorts_config,
+          dynamicKeyframes,
+          hasAudio,
+        })
+      : "";
+
     if (isVertical) {
       if (scene.purpose === "hook" || scene.purpose === "summary_outro") {
         sceneHtmls.push(`
@@ -919,6 +1101,7 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
         ${subtext ? `<p class="hero-subtext">${subtext}</p>` : ""}
         ${visualContent}
       </div>
+      ${captionHtml}
     </section>
         `);
       } else {
@@ -933,6 +1116,7 @@ export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedA
       <div class="phone-stage stage-container"${activeSafeZone ? ` style="max-width: ${activeSafeZone.safeWidth}px; max-height: ${Math.max(100, activeSafeZone.safeHeight - 160)}px;"` : ""}>
         ${visualContent}
       </div>
+      ${captionHtml}
     </section>
         `);
       }
@@ -1476,6 +1660,84 @@ ${safeZone ? `
       right: ${safeZone.right}px;
     }
 ` : ""}
+
+    /* Kinetic Captions (Phase 13.4) */
+    .shorts-caption-container {
+      position: absolute;
+      left: 0;
+      right: 0;
+      z-index: 50;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 0 40px;
+    }
+    .has-safe-zone .shorts-caption-container {
+      left: var(--safe-left, 48px);
+      right: var(--safe-right, 130px);
+      max-width: var(--safe-width, 882px);
+      margin: 0 auto;
+    }
+    .caption-pos-bottom,
+    .caption-pos-lower_third {
+      bottom: 80px;
+    }
+    .has-safe-zone .caption-pos-bottom,
+    .has-safe-zone .caption-pos-lower_third {
+      bottom: calc(var(--safe-bottom, 360px) + 24px);
+    }
+    .caption-pos-center {
+      top: 50%;
+      transform: translateY(-50%);
+    }
+    .caption-pos-top {
+      top: 320px;
+    }
+    .has-safe-zone .caption-pos-top {
+      top: calc(var(--safe-top, 220px) + 160px);
+    }
+    .caption-segment {
+      position: absolute;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      width: 100%;
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1.25;
+      text-align: center;
+      letter-spacing: -0.01em;
+      filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.9));
+    }
+    .caption-word {
+      display: inline-block;
+      transition: transform 0.1s ease-out;
+      border-radius: 6px;
+    }
+    .caption-style-subtle_clean .caption-segment {
+      font-size: 34px;
+      font-weight: 700;
+      background: rgba(15, 23, 42, 0.75);
+      padding: 10px 24px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      backdrop-filter: blur(12px);
+    }
+    .caption-style-karaoke_glow .caption-segment {
+      font-size: 46px;
+      font-weight: 900;
+    }
+    .caption-style-kinetic_pop .caption-segment {
+      font-size: 48px;
+      font-weight: 900;
+      text-transform: uppercase;
+    }
+
     /* Dynamic Generated Keyframes */
 ${dynamicKeyframes.join("\n")}
   </style>

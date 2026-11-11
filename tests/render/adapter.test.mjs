@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { computeSha256, generateHyperframesIndexHtml } from "../../scripts/render/adapter.mjs";
+import {
+  buildSceneCaptionElements,
+  computeSha256,
+  generateHyperframesIndexHtml,
+} from "../../scripts/render/adapter.mjs";
 import { computeApprovalSignature } from "../../scripts/common/utils.mjs";
 import { runRenderAdapterCli } from "../helpers/cli.mjs";
 import { makeTempDir } from "../helpers/git-fixture.mjs";
@@ -715,6 +719,155 @@ test("Phase 13.2: generateHyperframesIndexHtml preserves unpadded legacy styling
   assert.doesNotMatch(html169, /class="has-safe-zone"/);
   assert.doesNotMatch(html169, /--safe-padding/);
   assert.doesNotMatch(html169, /--safe-stage-height/);
+});
+
+test("Phase 13.4: buildSceneCaptionElements generates kinetic DOM structure, styles, and keyframes", () => {
+  const scene = {
+    id: "scene-test",
+    suggested_duration_seconds: 5.0,
+    caption_cues: [
+      { text: "ShipShow", start: 0.2, end: 0.8, alignment_method: "measured", segment_id: "seg-1", claim_ids: ["claim-1"] },
+      { text: "renders", start: 0.85, end: 1.3, alignment_method: "measured", segment_id: "seg-1", claim_ids: ["claim-1"] },
+      { text: "kinetic", start: 1.4, end: 1.9, alignment_method: "approximate_syllable", segment_id: "seg-2", claim_ids: ["claim-1"] },
+      { text: "captions", start: 1.95, end: 2.5, alignment_method: "approximate_syllable", segment_id: "seg-2", claim_ids: ["claim-1"] },
+    ],
+  };
+
+  // 1. Kinetic Pop Style
+  const keyframesPop = [];
+  const htmlPop = buildSceneCaptionElements({
+    scene,
+    dur: 5.0,
+    shortsConfig: { caption_style: "kinetic_pop", caption_position: "lower_third" },
+    dynamicKeyframes: keyframesPop,
+  });
+
+  assert.match(htmlPop, /class="shorts-caption-container caption-style-kinetic_pop caption-pos-lower_third"/);
+  assert.match(htmlPop, /class="caption-segment segment-seg-1"/);
+  assert.match(htmlPop, /class="caption-segment segment-seg-2"/);
+  assert.match(htmlPop, /data-claim-ids="claim-1"/);
+  assert.match(htmlPop, /data-alignment="measured"/);
+  assert.match(htmlPop, /data-alignment="approximate_syllable"/);
+  assert.ok(keyframesPop.some((k) => k.includes("@keyframes seg-scene-test-seg-1")));
+  assert.ok(keyframesPop.some((k) => k.includes("@keyframes word-scene-test-seg-1-0")));
+  assert.ok(keyframesPop.some((k) => k.includes("#FACC15"))); // Gold pop color
+
+  // 2. Karaoke Glow Style
+  const keyframesGlow = [];
+  const htmlGlow = buildSceneCaptionElements({
+    scene,
+    dur: 5.0,
+    shortsConfig: { caption_style: "karaoke_glow", caption_position: "center" },
+    dynamicKeyframes: keyframesGlow,
+  });
+
+  assert.match(htmlGlow, /caption-style-karaoke_glow/);
+  assert.match(htmlGlow, /caption-pos-center/);
+  assert.ok(keyframesGlow.some((k) => k.includes("text-shadow: 0 0 25px #3B82F6")));
+
+  // 3. Subtle Clean Style
+  const keyframesClean = [];
+  const htmlClean = buildSceneCaptionElements({
+    scene,
+    dur: 5.0,
+    shortsConfig: { caption_style: "subtle_clean", caption_position: "top" },
+    dynamicKeyframes: keyframesClean,
+  });
+
+  assert.match(htmlClean, /caption-style-subtle_clean/);
+  assert.match(htmlClean, /caption-pos-top/);
+  assert.ok(keyframesClean.some((k) => k.includes("rgba(59, 130, 246, 0.3)")));
+});
+
+test("Phase 13.4: generateHyperframesIndexHtml injects kinetic captions into scenes with caption_cues", () => {
+  const storyboard = {
+    schema_version: "1.0.0",
+    tool: { name: "storyboard-planner", version: "0.1.0" },
+    metadata: {
+      title: "Kinetic Shorts",
+      target_duration_seconds: 8,
+      estimated_duration_seconds: 8,
+      format: "9:16",
+      shorts_config: {
+        platform_profile: "universal",
+        caption_style: "kinetic_pop",
+        caption_position: "lower_third",
+      },
+    },
+    review_summary: { status: "approved", render_ready: true, approval_blockers: [] },
+    scenes: [
+      {
+        id: "scene-1",
+        purpose: "feature_reveal",
+        suggested_duration_seconds: 5,
+        visual_source: "genuine_evidence",
+        evidence_refs: [{ evidence_id: "ev-1" }],
+        related_features: [],
+        claims: [{ claim_id: "claim-1", text: "Proof", source_type: "user_brief", source_ref: "b", is_grounded: true }],
+        creative_proposal: { headline: "Kinetic Proof", on_screen_text: ["Kinetic Proof"] },
+        caption_cues: [
+          { text: "Fast", start: 0.2, end: 0.7, alignment_method: "measured", segment_id: "seg-1", claim_ids: ["claim-1"] },
+          { text: "Speed", start: 0.75, end: 1.4, alignment_method: "measured", segment_id: "seg-1", claim_ids: ["claim-1"] },
+        ],
+      },
+    ],
+  };
+
+  const stagedAssetMap = new Map([["ev-1", "evidence/ev-1.png"]]);
+  const html = generateHyperframesIndexHtml(storyboard, stagedAssetMap);
+
+  // 1. Container injected inside scene section
+  assert.match(html, /<div class="shorts-caption-container caption-style-kinetic_pop caption-pos-lower_third">/);
+  assert.match(html, /<div class="caption-segment segment-seg-1"/);
+  assert.match(html, /<span class="caption-word word-0"/);
+  assert.match(html, /<span class="caption-word word-1"/);
+
+  // 2. CSS keyframes for word & segment
+  assert.match(html, /@keyframes seg-scene-1-seg-1/);
+  assert.match(html, /@keyframes word-scene-1-seg-1-0/);
+
+  // 3. Caption styling rules present in <style>
+  assert.match(html, /\.shorts-caption-container/);
+  assert.match(html, /\.caption-pos-lower_third/);
+  assert.match(html, /\.caption-segment/);
+  assert.match(html, /\.caption-style-kinetic_pop/);
+});
+
+test("Phase 13.4: generateHyperframesIndexHtml omits caption container when caption_cues are absent", () => {
+  const storyboard = {
+    schema_version: "1.0.0",
+    tool: { name: "storyboard-planner", version: "0.1.0" },
+    metadata: {
+      title: "No Captions Shorts",
+      target_duration_seconds: 5,
+      estimated_duration_seconds: 5,
+      format: "9:16",
+      shorts_config: {
+        platform_profile: "universal",
+      },
+    },
+    review_summary: { status: "approved", render_ready: true, approval_blockers: [] },
+    scenes: [
+      {
+        id: "scene-1",
+        purpose: "feature_reveal",
+        suggested_duration_seconds: 5,
+        visual_source: "genuine_evidence",
+        evidence_refs: [{ evidence_id: "ev-1" }],
+        related_features: [],
+        claims: [{ claim_id: "claim-1", text: "Proof", source_type: "user_brief", source_ref: "b", is_grounded: true }],
+        creative_proposal: { headline: "Proof", on_screen_text: ["Proof"] },
+        // caption_cues omitted
+      },
+    ],
+  };
+
+  const stagedAssetMap = new Map([["ev-1", "evidence/ev-1.png"]]);
+  const html = generateHyperframesIndexHtml(storyboard, stagedAssetMap);
+
+  assert.doesNotMatch(html, /<div class="shorts-caption-container/);
+  assert.doesNotMatch(html, /@keyframes seg-scene-1/);
+  assert.doesNotMatch(html, /@keyframes word-scene-1/);
 });
 
 
