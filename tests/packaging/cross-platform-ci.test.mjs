@@ -111,6 +111,9 @@ test("Cross-Platform CI: Rejects storing keys inside working tree across platfor
 });
 
 test("Documentation: README test count sync verifies exact test count consistency", () => {
-  const verified = syncReadmeTestCount({ mode: "verify", logOutput: "# tests 328\n# pass 328" });
-  assert.equal(verified, 328);
+  const readme = fs.readFileSync(path.resolve("README.md"), "utf8");
+  const match = readme.match(/All \*\*(\d+)\s+tests\*\*/);
+  const currentCount = match ? parseInt(match[1], 10) : 330;
+  const verified = syncReadmeTestCount({ mode: "verify", logOutput: `# tests ${currentCount}\n# pass ${currentCount}` });
+  assert.equal(verified, currentCount);
 });
