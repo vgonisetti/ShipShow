@@ -7,7 +7,17 @@
 //   - Path traversal prevention
 
 import { execFileSync } from "node:child_process";
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+  timingSafeEqual,
+  verify,
+} from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -536,25 +546,213 @@ export function rotateSigningKey(options = {}) {
 }
 
 /**
- * Computes an authoritative cryptographic approval signature (HMAC-SHA256) over storyboard content.
- * Seals the canonical representation of scenes, claims, evidence, metadata, format, and the approval timestamp.
+ * Resolves the self-asserted reviewer identifier.
+ * Priority: options.reviewer -> env.SHIPSHOW_REVIEWER -> git config user.email -> git config user.name -> "local-reviewer"
+ *
+ * @param {object} [options]
+ * @param {string} [options.reviewer]
+ * @returns {string}
+ */
+export function resolveReviewerId(options = {}) {
+  if (options.reviewer && typeof options.reviewer === "string" && options.reviewer.trim() !== "") {
+    return options.reviewer.trim();
+  }
+  if (process.env.SHIPSHOW_REVIEWER && process.env.SHIPSHOW_REVIEWER.trim() !== "") {
+    return process.env.SHIPSHOW_REVIEWER.trim();
+  }
+  try {
+    const email = execFileSync("git", ["config", "user.email"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();
+    if (email) return email;
+  } catch {}
+  try {
+    const name = execFileSync("git", ["config", "user.name"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();
+    if (name) return name;
+  } catch {}
+  return "local-reviewer";
+}
+
+/**
+ * Computes the 64-hex SHA-256 fingerprint of an Ed25519 public key.
+ *
+ * @param {KeyObject|string|Buffer} pubKey
+ * @returns {string} 64-character lowercase hex digest
+ */
+export function computePublicKeyFingerprint(pubKey) {
+  let der;
+  if (pubKey && typeof pubKey.export === "function") {
+    der = pubKey.export({ type: "spki", format: "der" });
+  } else if (typeof pubKey === "string") {
+    const keyObj = createPublicKey(pubKey);
+    der = keyObj.export({ type: "spki", format: "der" });
+  } else if (Buffer.isBuffer(pubKey)) {
+    try {
+      const keyObj = createPublicKey(pubKey);
+      der = keyObj.export({ type: "spki", format: "der" });
+    } catch {
+      der = pubKey;
+    }
+  } else {
+    throw new TypeError("computePublicKeyFingerprint requires a KeyObject, string, or Buffer.");
+  }
+  return createHash("sha256").update(der).digest("hex");
+}
+
+/**
+ * Resolves or generates the Ed25519 asymmetric key pair for approval signing.
+ *
+ * Location:
+ *   Private key: options.keyPath || $SHIPSHOW_KEY_DIR/reviewer.ed25519 || ~/.shipshow/reviewer.ed25519
+ *   Public key:  options.pubKeyPath || $SHIPSHOW_KEY_DIR/reviewer.pub || ~/.shipshow/reviewer.pub
+ *
+ * Permissions:
+ *   Private key: hardened via hardenFilePermissions (0600 on POSIX, NTFS ACLs on Windows).
+ *   Public key:  0644 (readable).
+ *
+ * @param {object} [options]
+ * @param {boolean} [options.autoGenerate=false]
+ * @returns {{ privateKey: KeyObject, publicKey: KeyObject, privateKeyPem: string, publicKeyPem: string, fingerprint: string } | null}
+ */
+export function resolveSigningKeyPair(options = {}) {
+  // Direct options key override
+  if (options.privateKey) {
+    const privObj = typeof options.privateKey === "string" ? createPrivateKey(options.privateKey) : options.privateKey;
+    let pubObj = options.publicKey ? (typeof options.publicKey === "string" ? createPublicKey(options.publicKey) : options.publicKey) : null;
+    if (!pubObj) {
+      pubObj = createPublicKey(privObj);
+    }
+    const privPem = privObj.export({ type: "pkcs8", format: "pem" });
+    const pubPem = pubObj.export({ type: "spki", format: "pem" });
+    return {
+      privateKey: privObj,
+      publicKey: pubObj,
+      privateKeyPem: privPem,
+      publicKeyPem: pubPem,
+      fingerprint: computePublicKeyFingerprint(pubObj),
+    };
+  }
+
+  const keyDir = options.keyDir || process.env.SHIPSHOW_KEY_DIR || path.join(os.homedir(), ".shipshow");
+  const privPath = options.keyPath || path.join(keyDir, "reviewer.ed25519");
+  const pubPath = options.pubKeyPath || path.join(keyDir, "reviewer.pub");
+
+  assertSafeKeyLocation(keyDir, options);
+  assertSafeKeyLocation(privPath, options);
+  assertSafeKeyLocation(pubPath, options);
+
+  assertSafeKeyDir(keyDir);
+  assertSafeKeyPath(privPath);
+  assertSafeKeyPath(pubPath);
+
+  if (existsSync(privPath) && existsSync(pubPath)) {
+    try {
+      const privPem = readFileSync(privPath, "utf8");
+      const pubPem = readFileSync(pubPath, "utf8");
+      const privObj = createPrivateKey(privPem);
+      const pubObj = createPublicKey(pubPem);
+      return {
+        privateKey: privObj,
+        publicKey: pubObj,
+        privateKeyPem: privPem,
+        publicKeyPem: pubPem,
+        fingerprint: computePublicKeyFingerprint(pubObj),
+      };
+    } catch (err) {
+      throw createGateError("CORRUPT_KEY_FILE", `Existing Ed25519 keypair at "${privPath}" is unreadable or corrupt: ${err.message}`);
+    }
+  }
+
+  if (options.autoGenerate) {
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const privPem = privateKey.export({ type: "pkcs8", format: "pem" });
+    const pubPem = publicKey.export({ type: "spki", format: "pem" });
+
+    mkdirSync(keyDir, { recursive: true, mode: 0o700 });
+    hardenFilePermissions(keyDir);
+
+    writeFileSync(privPath, privPem, { encoding: "utf8", mode: 0o600 });
+    hardenFilePermissions(privPath);
+
+    writeFileSync(pubPath, pubPem, { encoding: "utf8", mode: 0o644 });
+    if (process.platform !== "win32") {
+      chmodSync(pubPath, 0o644);
+    }
+
+    return {
+      privateKey,
+      publicKey,
+      privateKeyPem: privPem,
+      publicKeyPem: pubPem,
+      fingerprint: computePublicKeyFingerprint(publicKey),
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Computes an authoritative cryptographic approval signature over storyboard content.
+ * Supports:
+ *   - "v2-ed25519": Asymmetric Ed25519 signature over canonical payload including reviewer and key fingerprint.
+ *   - "v1-hmac": Legacy HMAC-SHA256 signature with local symmetric key.
  *
  * @param {object} storyboard - Full storyboard JSON object.
  * @param {object} [options]
- * @param {string} [options.key] - Explicit signing key.
- * @returns {string} 64-character lowercase hex HMAC-SHA256 digest.
+ * @param {string} [options.sealVersion] - Explicit seal version ("v1-hmac" or "v2-ed25519").
+ * @param {string} [options.key] - Symmetric key for v1-hmac.
+ * @param {KeyObject|string} [options.privateKey] - Ed25519 private key for v2-ed25519.
+ * @param {string} [options.reviewer] - Self-asserted reviewer identifier for v2-ed25519.
+ * @returns {string} Hex signature string (64 chars for v1-hmac, 128 chars for v2-ed25519).
  */
 export function computeApprovalSignature(storyboard, options = {}) {
   if (!storyboard || typeof storyboard !== "object") {
     throw new TypeError("computeApprovalSignature expects a valid storyboard object.");
   }
 
+  // Determine requested seal version (default to v1-hmac unless v2-ed25519 is explicitly requested or storyboard has v2)
+  const sealVersion = options.sealVersion || storyboard.review_summary?.seal_version || "v1-hmac";
+
+  if (sealVersion === "v2-ed25519") {
+    const keyPair = resolveSigningKeyPair({ ...options, autoGenerate: options.autoGenerate ?? true });
+    if (!keyPair) {
+      throw createGateError("SIGNING_KEY_UNAVAILABLE", "Cannot compute Ed25519 approval signature: no Ed25519 private key available.");
+    }
+
+    const reviewer = options.reviewer || storyboard.review_summary?.reviewer || resolveReviewerId(options);
+    const keyFingerprint = keyPair.fingerprint;
+
+    const payload = {
+      schema_version: storyboard.schema_version,
+      tool: storyboard.tool,
+      metadata: storyboard.metadata,
+      review: {
+        reviewed_at: storyboard.review_summary?.reviewed_at || null,
+        seal_version: "v2-ed25519",
+        reviewer,
+        key_fingerprint: keyFingerprint,
+      },
+      scenes: storyboard.scenes?.map((s) => {
+        const copy = { ...s };
+        delete copy.scene_review_status;
+        delete copy.timing;
+        return copy;
+      }),
+      unresolved_items: storyboard.unresolved_items,
+      warnings: storyboard.warnings,
+      exclusions: storyboard.exclusions,
+    };
+
+    const canonical = canonicalizeJson(payload);
+    const serialized = JSON.stringify(canonical);
+    const sigBuf = sign(null, Buffer.from(serialized, "utf8"), keyPair.privateKey);
+    return sigBuf.toString("hex");
+  }
+
+  // Fallback to legacy v1-hmac
   const key = resolveSigningKey({ ...options, autoGenerate: true });
   if (!key) {
     throw createGateError("SIGNING_KEY_UNAVAILABLE", "Cannot compute approval signature: no signing key available.");
   }
 
-  // Clone and strip transient runtime review markers while binding approved timestamp
   const payload = {
     schema_version: storyboard.schema_version,
     tool: storyboard.tool,
@@ -582,16 +780,87 @@ export function computeApprovalSignature(storyboard, options = {}) {
 
 /**
  * Verifies that an approved storyboard carries a valid cryptographic authorization seal
- * signed by an authorized local key and has not been tampered with or modified post-approval.
+ * signed by an authorized key and has not been tampered with post-approval.
+ * Supports both v2-ed25519 and v1-hmac seals.
  *
  * @param {object} storyboard - Approved storyboard object.
  * @param {object} [options]
- * @param {string} [options.key] - Explicit verification key.
+ * @param {string} [options.key] - Explicit HMAC key.
+ * @param {KeyObject|string} [options.publicKey] - Explicit public key for v2-ed25519.
  * @returns {boolean} True if signature is valid and authentic, false otherwise.
  */
 export function verifyApprovalSignature(storyboard, options = {}) {
   const recorded = storyboard?.review_summary?.approval_signature;
-  if (!recorded || typeof recorded !== "string" || !/^[0-9a-f]{64}$/i.test(recorded)) {
+  if (!recorded || typeof recorded !== "string") {
+    return false;
+  }
+
+  const sealVersion = storyboard?.review_summary?.seal_version || (recorded.length === 128 ? "v2-ed25519" : "v1-hmac");
+
+  if (sealVersion === "v2-ed25519") {
+    if (recorded.length !== 128 || !/^[0-9a-f]{128}$/i.test(recorded)) {
+      return false;
+    }
+
+    let pubKeyObj = null;
+    if (options.publicKey) {
+      pubKeyObj = typeof options.publicKey === "string" ? createPublicKey(options.publicKey) : options.publicKey;
+    } else if (storyboard.review_summary?.public_key) {
+      try {
+        pubKeyObj = createPublicKey(storyboard.review_summary.public_key);
+      } catch {
+        return false;
+      }
+    } else {
+      const pair = resolveSigningKeyPair({ ...options, autoGenerate: false });
+      if (pair) {
+        pubKeyObj = pair.publicKey;
+      }
+    }
+
+    if (!pubKeyObj) {
+      return false;
+    }
+
+    // Verify key fingerprint binding if present
+    const fingerprint = computePublicKeyFingerprint(pubKeyObj);
+    if (storyboard.review_summary?.key_fingerprint && storyboard.review_summary.key_fingerprint !== fingerprint) {
+      return false;
+    }
+
+    const payload = {
+      schema_version: storyboard.schema_version,
+      tool: storyboard.tool,
+      metadata: storyboard.metadata,
+      review: {
+        reviewed_at: storyboard.review_summary?.reviewed_at || null,
+        seal_version: "v2-ed25519",
+        reviewer: storyboard.review_summary?.reviewer || resolveReviewerId(options),
+        key_fingerprint: storyboard.review_summary?.key_fingerprint || fingerprint,
+      },
+      scenes: storyboard.scenes?.map((s) => {
+        const copy = { ...s };
+        delete copy.scene_review_status;
+        delete copy.timing;
+        return copy;
+      }),
+      unresolved_items: storyboard.unresolved_items,
+      warnings: storyboard.warnings,
+      exclusions: storyboard.exclusions,
+    };
+
+    try {
+      const canonical = canonicalizeJson(payload);
+      const serialized = JSON.stringify(canonical);
+      const sigBuf = Buffer.from(recorded, "hex");
+      return verify(null, Buffer.from(serialized, "utf8"), pubKeyObj, sigBuf);
+    } catch {
+      return false;
+    }
+  }
+
+  // Legacy v1-hmac
+  if (!/^[0-9a-f]{64}$/i.test(recorded)) {
     return false;
   }
 
@@ -606,7 +875,7 @@ export function verifyApprovalSignature(storyboard, options = {}) {
   }
 
   try {
-    const expected = computeApprovalSignature(storyboard, { ...options, key });
+    const expected = computeApprovalSignature(storyboard, { ...options, sealVersion: "v1-hmac", key });
     const recBuf = Buffer.from(recorded, "hex");
     const expBuf = Buffer.from(expected, "hex");
     if (recBuf.length !== expBuf.length) {
