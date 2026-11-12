@@ -213,7 +213,7 @@ Run the full regression test suite across all modules:
 ```bash
 npm test
 ```
-All **330 tests** across 24 suites pass cleanly without external network calls.
+All **331 tests** across 24 suites pass cleanly without external network calls.
 
 ---
 

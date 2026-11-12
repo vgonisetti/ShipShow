@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=1080, height=1920, initial-scale=1.0">
+  <title>Smoke Test Release</title>
+  <style>
+    :root {
+      --primary: #4F46E5;
+      --accent: #06B6D4;
+      --font-family: system-ui, sans-serif;
+      --canvas-width: 1080px;
+      --canvas-height: 1920px;
+      
+      --safe-top: 220px;
+      --safe-bottom: 360px;
+      --safe-left: 48px;
+      --safe-right: 130px;
+      --safe-width: 902px;
+      --safe-height: 1340px;
+      --safe-stage-height: 1180px;
+      --safe-padding: 220px 130px 360px 48px;
+      
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: var(--canvas-width);
+      height: var(--canvas-height);
+      margin: 0;
+      padding: 0;
+      background: #0B0F19;
+      color: #F8FAFC;
+      font-family: var(--font-family);
+      overflow: hidden;
+    }
+    #root {
+      position: relative;
+      width: var(--canvas-width);
+      height: var(--canvas-height);
+      overflow: hidden;
+      background: #0B0F19;
+    }
+    .clip {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Ambient & Headers */
+    .ambient-glow {
+      position: absolute;
+      top: -150px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 900px;
+      height: 650px;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.18) 0%, rgba(30, 41, 59, 0.05) 60%, transparent 80%);
+      pointer-events: none;
+      z-index: 1;
+      filter: blur(40px);
+    }
+    .app-header-block {
+      position: absolute;
+      top: 70px;
+      left: 0;
+      right: 0;
+      height: 250px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      text-align: center;
+      padding: 0 50px;
+      z-index: 10;
+    }
+    .horizontal-header-block {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      max-width: 1200px;
+      margin-bottom: 24px;
+      z-index: 10;
+    }
+    .scene-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 7px 22px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #60A5FA;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+      backdrop-filter: blur(8px);
+    }
+    .scene-headline {
+      font-size: 50px;
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      color: #FFFFFF;
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    }
+    .scene-subtext {
+      font-size: 24px;
+      font-weight: 400;
+      color: #94A3B8;
+      line-height: 1.35;
+      margin-top: 10px;
+      max-width: 920px;
+    }
+
+    /* Stages & Containers */
+    .scene-card-app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    .phone-stage, .stage-container {
+      position: absolute;
+      top: 330px;
+      left: 0;
+      right: 0;
+      bottom: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+    }
+    .scene-card-horizontal {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 40px 60px;
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    .horizontal-stage {
+      flex: 1;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      z-index: 5;
+    }
+
+    /* Template 1: Mobile Portrait */
+    .phone-mockup {
+      width: 780px;
+      height: 1510px;
+      border-radius: 54px;
+      border: 10px solid #1E293B;
+      box-shadow: 0 30px 90px -15px rgba(0, 0, 0, 0.85),
+                  0 0 0 1px rgba(255, 255, 255, 0.14),
+                  0 0 50px rgba(59, 130, 246, 0.12);
+      background: #000;
+      overflow: hidden;
+      position: relative;
+    }
+    .phone-speaker {
+      width: 140px;
+      height: 22px;
+      background: #0B0F19;
+      border-radius: 11px;
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .phone-screen {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      position: relative;
+      background: #000;
+    }
+
+    /* Template 2: Browser Window */
+    .browser-window {
+      width: 1540px;
+      height: 840px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #111827;
+      box-shadow: 0 35px 80px -15px rgba(0, 0, 0, 0.85), 0 0 50px rgba(59, 130, 246, 0.1);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .browser-titlebar {
+      height: 52px;
+      background: #1F2937;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 16px;
+    }
+    .browser-dots {
+      display: flex;
+      gap: 8px;
+    }
+    .dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+    }
+    .dot-close { background: #EF4444; }
+    .dot-minimize { background: #F59E0B; }
+    .dot-maximize { background: #10B981; }
+    .browser-address-bar {
+      flex: 1;
+      max-width: 500px;
+      height: 32px;
+      background: #111827;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      font-size: 14px;
+      color: #9CA3AF;
+      gap: 8px;
+    }
+    .browser-viewport {
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+      background: #000;
+    }
+
+    /* Template 3: Desktop Card */
+    .desktop-card {
+      width: 1600px;
+      height: 880px;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #000;
+      box-shadow: 0 30px 80px -12px rgba(0, 0, 0, 0.85);
+      overflow: hidden;
+      position: relative;
+    }
+    .desktop-viewport {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Template 4: Frameless */
+    .frameless-container {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Media & Tracks */
+    .app-img {
+      width: 100%;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+    .scroll-track {
+      position: relative;
+      width: 100%;
+    }
+
+    /* Declarative Sensitive Region Masks */
+    .claim-mask {
+      position: absolute;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    /* Declarative Focus Highlights */
+    .visual-highlight {
+      position: absolute;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .highlight-halo {
+      box-shadow: 0 0 45px rgba(59, 130, 246, 0.45);
+    }
+    .highlight-glow {
+      box-shadow: 0 0 35px rgba(59, 130, 246, 0.35);
+    }
+
+    /* Entrance Animations */
+    .phone-entrance, .browser-entrance, .desktop-entrance {
+      animation: frame-enter 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    @keyframes frame-enter {
+      from { transform: translateY(40px) scale(0.96); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+
+    /* Intro & Outro Cards */
+    .scene-card-center {
+      align-items: center;
+      justify-content: center;
+    }
+    .intro-outro-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      height: 100%;
+      padding: 0 60px;
+      z-index: 10;
+    }
+    .hero-headline {
+      font-size: 64px;
+      font-weight: 900;
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #FFFFFF 0%, #60A5FA 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-top: 20px;
+      animation: hero-text-in 1s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .hero-subtext {
+      font-size: 28px;
+      color: #94A3B8;
+      margin-top: 16px;
+      animation: hero-text-in 1s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
+    }
+    .hero-emblem-wrap, .outro-emblem-wrap {
+      position: relative;
+      width: 140px;
+      height: 140px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 24px;
+    }
+    .hero-emblem-halo, .outro-emblem-halo {
+      position: absolute;
+      inset: -20px;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.45) 0%, transparent 70%);
+      border-radius: 50%;
+      filter: blur(15px);
+      animation: halo-breathe 3s ease-in-out infinite alternate;
+    }
+    @keyframes halo-breathe {
+      from { transform: scale(0.85); opacity: 0.6; }
+      to { transform: scale(1.15); opacity: 1; }
+    }
+    .hero-emblem-card, .outro-emblem-card {
+      width: 100px;
+      height: 100px;
+      border-radius: 28px;
+      background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%);
+      border: 2px solid rgba(59, 130, 246, 0.5);
+      box-shadow: 0 15px 35px -5px rgba(0, 0, 0, 0.6), 0 0 30px rgba(59, 130, 246, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+      animation: emblem-pop 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    @keyframes emblem-pop {
+      from { transform: scale(0.6) rotate(-10deg); opacity: 0; }
+      to { transform: scale(1) rotate(0); opacity: 1; }
+    }
+    .hero-spark, .outro-spark {
+      font-size: 48px;
+      color: #60A5FA;
+      text-shadow: 0 0 20px rgba(96, 165, 250, 0.8);
+    }
+    .hero-features-row {
+      display: flex;
+      gap: 16px;
+      margin-top: 48px;
+      animation: hero-features-in 1s cubic-bezier(0.16, 1, 0.3, 1) 0.4s both;
+    }
+    .feature-tag {
+      padding: 10px 22px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 20px;
+      font-weight: 600;
+      color: #E2E8F0;
+      backdrop-filter: blur(10px);
+    }
+    .outro-pill {
+      margin-top: 36px;
+      padding: 16px 52px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%);
+      color: #FFFFFF;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      box-shadow: 0 12px 36px rgba(59, 130, 246, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      animation: hero-features-in 1s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both;
+    }
+    @keyframes hero-text-in {
+      from { transform: translateY(30px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    @keyframes hero-features-in {
+      from { transform: translateY(20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    /* Platform Safe-Zone Responsive Layout (Phase 13.2) */
+    .has-safe-zone {
+      --safe-top: 220px;
+      --safe-bottom: 360px;
+      --safe-left: 48px;
+      --safe-right: 130px;
+      --safe-width: 902px;
+      --safe-height: 1340px;
+      --safe-stage-height: 1180px;
+      --safe-padding: 220px 130px 360px 48px;
+    }
+    .has-safe-zone.scene,
+    .has-safe-zone .scene-card-app {
+      padding: 220px 130px 360px 48px;
+      box-sizing: border-box;
+    }
+    .has-safe-zone .app-header-block {
+      top: 220px;
+      left: 48px;
+      right: 130px;
+      height: 160px;
+      padding: 0 20px;
+    }
+    .has-safe-zone .scene-headline {
+      font-size: 44px;
+      line-height: 1.15;
+    }
+    .has-safe-zone .scene-subtext {
+      font-size: 20px;
+      line-height: 1.3;
+      margin-top: 6px;
+    }
+    .has-safe-zone .phone-stage,
+    .has-safe-zone .stage-container {
+      top: 380px;
+      left: 48px;
+      right: 130px;
+      bottom: 360px;
+    }
+    .has-safe-zone .phone-mockup {
+      width: auto;
+      height: auto;
+      max-width: 902px;
+      max-height: 1180px;
+      aspect-ratio: 780 / 1510;
+      border-radius: 40px;
+      box-sizing: border-box;
+    }
+    .has-safe-zone .browser-window,
+    .has-safe-zone .desktop-card,
+    .has-safe-zone .frameless-container {
+      width: 100%;
+      height: auto;
+      max-width: 902px;
+      max-height: 1180px;
+    }
+    .has-safe-zone .intro-outro-box {
+      padding: 220px 130px 360px 48px;
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+    .has-safe-zone .hero-headline {
+      font-size: 52px;
+    }
+    .has-safe-zone .hero-subtext {
+      font-size: 22px;
+    }
+    .has-safe-zone .hero-features-row {
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: 902px;
+    }
+    .has-safe-zone .ms-header {
+      top: 220px;
+      left: 48px;
+      right: 130px;
+    }
+
+
+    /* Kinetic Captions (Phase 13.4) */
+    .shorts-caption-container {
+      position: absolute;
+      left: 0;
+      right: 0;
+      z-index: 50;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 0 40px;
+    }
+    .has-safe-zone .shorts-caption-container {
+      left: var(--safe-left, 48px);
+      right: var(--safe-right, 130px);
+      max-width: var(--safe-width, 882px);
+      margin: 0 auto;
+    }
+    .caption-pos-bottom,
+    .caption-pos-lower_third {
+      bottom: 80px;
+    }
+    .has-safe-zone .caption-pos-bottom,
+    .has-safe-zone .caption-pos-lower_third {
+      bottom: calc(var(--safe-bottom, 360px) + 24px);
+    }
+    .caption-pos-center {
+      top: 50%;
+      transform: translateY(-50%);
+    }
+    .caption-pos-top {
+      top: 320px;
+    }
+    .has-safe-zone .caption-pos-top {
+      top: calc(var(--safe-top, 220px) + 160px);
+    }
+    .caption-segment {
+      position: absolute;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      width: 100%;
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1.25;
+      text-align: center;
+      letter-spacing: -0.01em;
+      filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.9));
+    }
+    .caption-word {
+      display: inline-block;
+      transition: transform 0.1s ease-out;
+      border-radius: 6px;
+    }
+    .caption-style-subtle_clean .caption-segment {
+      font-size: 34px;
+      font-weight: 700;
+      background: rgba(15, 23, 42, 0.75);
+      padding: 10px 24px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      backdrop-filter: blur(12px);
+    }
+    .caption-style-karaoke_glow .caption-segment {
+      font-size: 46px;
+      font-weight: 900;
+    }
+    .caption-style-kinetic_pop .caption-segment {
+      font-size: 48px;
+      font-weight: 900;
+      text-transform: uppercase;
+    }
+
+    /* Dynamic Generated Keyframes */
+
+      @keyframes seg-scene-hook-seg-1 {
+        0%, 11.67% { opacity: 0; transform: translateY(8px); visibility: hidden; }
+        13.33% { opacity: 1; transform: translateY(0); visibility: visible; }
+        81.67% { opacity: 1; transform: translateY(0); visibility: visible; }
+        83.33%, 100% { opacity: 0; transform: translateY(-8px); visibility: hidden; }
+      }
+    
+
+          @keyframes word-scene-hook-seg-1-0 {
+            0%, 11.67% {
+              color: rgba(255, 255, 255, 0.45);
+              transform: scale(1);
+              text-shadow: none;
+            }
+            12.07%, 45.00% {
+              color: #FACC15;
+              transform: scale(1.15);
+              text-shadow: 0 0 24px rgba(250, 204, 21, 0.65), 0 2px 8px rgba(0, 0, 0, 0.8);
+            }
+            45.40%, 100% {
+              color: #FFFFFF;
+              transform: scale(1);
+              text-shadow: none;
+            }
+          }
+        
+
+          @keyframes word-scene-hook-seg-1-1 {
+            0%, 48.33% {
+              color: rgba(255, 255, 255, 0.45);
+              transform: scale(1);
+              text-shadow: none;
+            }
+            48.73%, 78.33% {
+              color: #FACC15;
+              transform: scale(1.15);
+              text-shadow: 0 0 24px rgba(250, 204, 21, 0.65), 0 2px 8px rgba(0, 0, 0, 0.8);
+            }
+            78.73%, 100% {
+              color: #FFFFFF;
+              transform: scale(1);
+              text-shadow: none;
+            }
+          }
+        
+
+          @keyframes hl-anim-hl-track {
+            0%, 50% { opacity: 0; transform: scale(0.96); }
+            65% { opacity: 1; transform: scale(1); }
+            85% { opacity: 0.9; transform: scale(1); }
+            100% { opacity: 0.75; transform: scale(1); }
+          }
+        
+
+          @keyframes hl-anim-hl-fixed {
+            0%, 50% { opacity: 0; transform: scale(0.96); }
+            65% { opacity: 1; transform: scale(1); }
+            85% { opacity: 0.9; transform: scale(1); }
+            100% { opacity: 0.75; transform: scale(1); }
+          }
+        
+
+          @keyframes scroll-scene-scroll {
+            0% { transform: translateY(0px); }
+            15% { transform: translateY(0px); }
+            80% { transform: translateY(-500px); }
+            100% { transform: translateY(-500px); }
+          }
+        
+
+      @keyframes seg-scene-scroll-seg-2 {
+        0%, 16.25% { opacity: 0; transform: translateY(8px); visibility: hidden; }
+        17.50% { opacity: 1; transform: translateY(0); visibility: visible; }
+        68.75% { opacity: 1; transform: translateY(0); visibility: visible; }
+        70.00%, 100% { opacity: 0; transform: translateY(-8px); visibility: hidden; }
+      }
+    
+
+          @keyframes word-scene-scroll-seg-2-0 {
+            0%, 16.25% {
+              color: rgba(255, 255, 255, 0.45);
+              transform: scale(1);
+              text-shadow: none;
+            }
+            16.65%, 66.25% {
+              color: #FACC15;
+              transform: scale(1.15);
+              text-shadow: 0 0 24px rgba(250, 204, 21, 0.65), 0 2px 8px rgba(0, 0, 0, 0.8);
+            }
+            66.65%, 100% {
+              color: #FFFFFF;
+              transform: scale(1);
+              text-shadow: none;
+            }
+          }
+        
+
+            @keyframes swipe-out-scene-swipe {
+              0% { transform: translateX(0) translateY(0); opacity: 1; }
+              36% { transform: translateX(0) translateY(-60px); opacity: 1; }
+              48%, 100% { transform: translateX(-100%) translateY(-60px); opacity: 0; }
+            }
+            @keyframes swipe-in-scene-swipe {
+              0%, 42% { transform: translateX(100%); opacity: 0; }
+              50% { transform: translateX(0) translateY(0); opacity: 1; }
+              75%, 100% { transform: translateX(0) translateY(-145px) scale(1.02); opacity: 1; }
+            }
+          
+
+          @keyframes zoom-scene-zoom {
+            0%, 25% { transform: translateY(-70px) scale(1); }
+            70%, 100% { transform: translateY(-165px) scale(1.25); transform-origin: 60% 75%; }
+          }
+        
+
+          @keyframes drift-scene-drift {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(-80px); }
+          }
+        
+  </style>
+</head>
+<body>
+  <div id="root" class="has-safe-zone" data-composition-id="main" data-no-timeline data-start="0" data-duration="20.5" data-width="1080" data-height="1920">
+    <audio src="assets/audio/scene-hook.wav" data-start="0.15" data-duration="2.20"></audio>
+    <audio src="assets/audio/scene-scroll.wav" data-start="3.15" data-duration="3.00"></audio>
+
+    <section class="scene clip scene-card-center has-safe-zone" id="scene-hook" data-start="0" data-duration="3">
+      <div class="ambient-glow"></div>
+      <div class="intro-outro-box">
+        <div class="scene-badge">ShipShow</div>
+        <h1 class="hero-headline">Next-Gen Architecture</h1>
+        <p class="hero-subtext">Zero Latency</p>
+        
+        <div class="hero-emblem-wrap">
+          <div class="hero-emblem-halo"></div>
+          <div class="hero-emblem-card">
+            <span class="hero-spark">✦</span>
+          </div>
+        </div>
+        <div class="hero-features-row">
+          <div class="feature-tag"><span>Deep Feed Navigation</span></div>
+          <div class="feature-tag"><span>Multi-Step Workflow</span></div>
+          <div class="feature-tag"><span>Granular Analytics</span></div>
+        </div>
+      
+      </div>
+      
+    <div class="shorts-caption-container caption-style-kinetic_pop caption-pos-lower_third">
+      
+      <div class="caption-segment segment-seg-1" style="animation: seg-scene-hook-seg-1 3s ease-in-out both;">
+        <span class="caption-word word-0" style="animation: word-scene-hook-seg-1-0 3s ease-in-out both;" data-claim-ids="claim-1" data-alignment="exact_timestamp">Next-Gen</span> <span class="caption-word word-1" style="animation: word-scene-hook-seg-1-1 3s ease-in-out both;" data-claim-ids="claim-1" data-alignment="exact_timestamp">Architecture</span>
+      </div>
+    
+    </div>
+  
+    </section>
+        
+
+    <section class="scene clip scene-card-app has-safe-zone" id="scene-scroll" data-start="3" data-duration="4">
+      <div class="ambient-glow"></div>
+      <header class="app-header-block">
+        
+        <h2 class="scene-headline">Deep Feed Navigation</h2>
+        
+      </header>
+      <div class="phone-stage stage-container" style="max-width: 902px; max-height: 1180px;">
+        
+          <div class="browser-window browser-entrance" style="max-width: 902px; max-height: 1180px;">
+            <div class="browser-titlebar">
+              <div class="browser-dots">
+                <span class="dot dot-close"></span>
+                <span class="dot dot-minimize"></span>
+                <span class="dot dot-maximize"></span>
+              </div>
+              <div class="browser-address-bar">
+                <span class="browser-lock-icon">🔒</span>
+                <span class="browser-url-text">shipshow.app</span>
+              </div>
+            </div>
+            <div class="browser-viewport">
+              
+          <div class="scroll-track track-scene-scroll" style="animation: scroll-scene-scroll 3.5s cubic-bezier(0.25, 1, 0.5, 1) 0.5s both;">
+            <img src="assets/evidence/ev-1.png" alt="Deep Feed Navigation" class="app-img img-scroll" />
+            <div class="claim-mask mask-mask-track" style="left: 10%; top: 10%; width: 30%; height: 15%; background: #111; border-radius: 0px;" title="mask-track"></div>
+            <div class="visual-highlight highlight-glow highlight-hl-track" style="left: 40%; top: 30%; width: 25%; height: 20%; border-radius: 20px; border: 2px solid #3B82F6; box-shadow: 0 0 35px #3B82F6; animation: hl-anim-hl-track 4s ease-in-out both;"></div>
+          </div>
+        
+              <div class="claim-mask mask-mask-fixed" style="left: 20px; top: 20px; width: 100px; height: 40px; background: #222; border-radius: 0px;" title="mask-fixed"></div>
+              <div class="visual-highlight highlight-halo highlight-hl-fixed" style="left: 50%; top: 50%; width: 30%; height: 25%; border-radius: 20px; border: 2px solid #10B981; box-shadow: 0 0 35px #10B981; animation: hl-anim-hl-fixed 4s ease-in-out both;"></div>
+            </div>
+          </div>
+        
+      </div>
+      
+    <div class="shorts-caption-container caption-style-kinetic_pop caption-pos-lower_third">
+      
+      <div class="caption-segment segment-seg-2" style="animation: seg-scene-scroll-seg-2 4s ease-in-out both;">
+        <span class="caption-word word-0" style="animation: word-scene-scroll-seg-2-0 4s ease-in-out both;" data-alignment="approximate_syllable">Continuous feeds</span>
+      </div>
+    
+    </div>
+  
+    </section>
+        
+
+    <section class="scene clip scene-card-app has-safe-zone" id="scene-swipe" data-start="7" data-duration="4">
+      <div class="ambient-glow"></div>
+      <header class="app-header-block">
+        
+        <h2 class="scene-headline">Multi-Step Workflow</h2>
+        
+      </header>
+      <div class="phone-stage stage-container" style="max-width: 902px; max-height: 1180px;">
+        
+          <div class="desktop-card desktop-entrance" style="max-width: 902px; max-height: 1180px;">
+            <div class="desktop-viewport">
+              
+            <div class="swipe-container" style="position: relative; width: 100%; height: 100%;">
+              <img src="assets/evidence/ev-1.png" alt="Primary View" class="app-img" style="position: absolute; top: 0; left: 0; width: 100%; animation: swipe-out-scene-swipe 3.5s cubic-bezier(0.4, 0, 0.2, 1) both;" />
+              <img src="assets/evidence/ev-2.png" alt="Secondary View" class="app-img" style="position: absolute; top: 0; left: 0; width: 100%; animation: swipe-in-scene-swipe 3.5s cubic-bezier(0.4, 0, 0.2, 1) both;" />
+              
+              
+            </div>
+          
+              
+              
+            </div>
+          </div>
+        
+      </div>
+      
+    </section>
+        
+
+    <section class="scene clip scene-card-app has-safe-zone" id="scene-zoom" data-start="11" data-duration="3.5">
+      <div class="ambient-glow"></div>
+      <header class="app-header-block">
+        
+        <h2 class="scene-headline">Granular Analytics</h2>
+        
+      </header>
+      <div class="phone-stage stage-container" style="max-width: 902px; max-height: 1180px;">
+        
+          <div class="frameless-container" style="max-width: 902px; max-height: 1180px;">
+            
+          <img src="assets/evidence/ev-1.png" alt="Granular Analytics" class="app-img" style="animation: zoom-scene-zoom 3.5s cubic-bezier(0.25, 1, 0.5, 1) both;" />
+          
+          
+        
+            
+            
+          </div>
+        
+      </div>
+      
+    </section>
+        
+
+    <section class="scene clip scene-card-app has-safe-zone" id="scene-drift" data-start="14.5" data-duration="3.5">
+      <div class="ambient-glow"></div>
+      <header class="app-header-block">
+        
+        <h2 class="scene-headline">Subtle Ambient Drift</h2>
+        
+      </header>
+      <div class="phone-stage stage-container" style="max-width: 902px; max-height: 1180px;">
+        
+          <div class="phone-mockup phone-entrance" style="max-width: 902px; max-height: 1180px;">
+            <div class="phone-speaker"></div>
+            <div class="phone-screen">
+              
+          <img src="assets/evidence/ev-1.png" alt="Subtle Ambient Drift" class="app-img" style="animation: drift-scene-drift 3s ease-out both;" />
+          
+          
+        
+              
+              
+            </div>
+          </div>
+        
+      </div>
+      
+    </section>
+        
+
+    <section class="scene clip scene-card-center has-safe-zone" id="scene-outro" data-start="18" data-duration="2.5">
+      <div class="ambient-glow"></div>
+      <div class="intro-outro-box">
+        
+        <h1 class="hero-headline">Start Shipping Today</h1>
+        
+        
+        <div class="outro-emblem-wrap">
+          <div class="outro-emblem-halo"></div>
+          <div class="outro-emblem-card">
+            <span class="outro-spark">✦</span>
+          </div>
+        </div>
+        <div class="outro-cta-row">
+          <div class="outro-pill outro-cta-button">Get ShipShow Now</div>
+        </div>
+      
+      </div>
+      
+    </section>
+        
+  </div>
+</body>
+</html>
