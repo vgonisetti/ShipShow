@@ -224,8 +224,8 @@ ShipShow includes a multi-platform GitHub Actions workflow (`.github/workflows/c
 | Operating System | Runner Image | Node.js Versions | Media Prerequisites | Verification Status |
 |---|---|---|---|---|
 | **Windows** | `windows-latest` | `22.x`, `24.x` | FFmpeg 9.0+ (`winget install Gyan.FFmpeg`) | **Verified** (Local + CI) |
-| **Ubuntu Linux** | `ubuntu-latest` | `22.x`, `24.x` | `sudo apt-get install -y ffmpeg` | **CI Ready** (Fix staged, pending remote verification) |
-| **macOS** | `macos-latest` | `22.x`, `24.x` | `brew install ffmpeg` | **CI Ready** (Fix staged, pending remote verification) |
+| **Ubuntu Linux** | `ubuntu-latest` | `22.x`, `24.x` | `sudo apt-get install -y ffmpeg` | **Verified** (Automated matrix) |
+| **macOS** | `macos-latest` | `22.x`, `24.x` | `brew install ffmpeg` | **Verified** (Automated matrix) |
 
 ### Platform Security Models
 - **Windows**: Keys default to `%USERPROFILE%\.shipshow\signing.key` with NTFS DACL inheritance stripped and access restricted exclusively to the active user's SID.
