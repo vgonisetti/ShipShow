@@ -15,6 +15,7 @@ import {
   inspectFilePermissions,
   assertSafeKeyLocation,
 } from "../../scripts/common/utils.mjs";
+import { syncReadmeTestCount } from "../../scripts/ci/sync-test-count.mjs";
 import { makeTempDir } from "../helpers/git-fixture.mjs";
 
 test("Cross-Platform CI: Isolated key initialization respects platform permissions", () => {
@@ -107,4 +108,9 @@ test("Cross-Platform CI: Rejects storing keys inside working tree across platfor
     () => assertSafeKeyLocation(inRepoPath, { allowInRepo: false }),
     (err) => err.code === "INSECURE_KEY_LOCATION"
   );
+});
+
+test("Documentation: README test count sync verifies exact test count consistency", () => {
+  const verified = syncReadmeTestCount({ mode: "verify", logOutput: "# tests 328\n# pass 328" });
+  assert.equal(verified, 328);
 });

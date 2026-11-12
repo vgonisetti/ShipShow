@@ -520,9 +520,11 @@ export function stageComposition({ storyboard, verifiedEvidenceMap, outputDir, n
     }
   }
 
-  // Generate brag-plan.md
-  const planMd = generateBragPlanMarkdown(storyboard);
+  // Generate shipshow-plan.md (and brag-plan.md for backward compatibility)
+  const planMd = generateShipShowPlanMarkdown(storyboard);
+  writeFileSync(path.join(outputDir, "shipshow-plan.md"), planMd, "utf8");
   writeFileSync(path.join(outputDir, "brag-plan.md"), planMd, "utf8");
+  process.stderr.write("Warning (DEPRECATED): Writing legacy alias 'brag-plan.md'. This alias is deprecated and will be removed in ShipShow v0.2.0. Please update scripts to consume 'shipshow-plan.md'.\n");
 
   // Generate composition-brief.md with Additive Evidence Section
   const briefMd = generateCompositionBriefMarkdown(storyboard, stagedAssetMap, verifiedEvidenceMap);
@@ -540,7 +542,7 @@ export function stageComposition({ storyboard, verifiedEvidenceMap, outputDir, n
   };
 }
 
-export function generateBragPlanMarkdown(storyboard) {
+export function generateShipShowPlanMarkdown(storyboard) {
   const m = storyboard.metadata;
   let lines = [
     `# Launch Plan: ${m.title}`,
@@ -575,6 +577,8 @@ export function generateBragPlanMarkdown(storyboard) {
 
   return lines.join("\n");
 }
+
+export const generateBragPlanMarkdown = generateShipShowPlanMarkdown;
 
 export function generateCompositionBriefMarkdown(storyboard, stagedAssetMap, verifiedEvidenceMap) {
   const m = storyboard.metadata;
@@ -1803,10 +1807,11 @@ export function renderAndValidateVideo({
   storyboard = null,
   ffmpegRunner = null,
 }) {
-  const videoOutput = path.join(outputDir, "brag.mp4");
+  const videoOutput = path.join(outputDir, "shipshow.mp4");
+  const legacyVideoOutput = path.join(outputDir, "brag.mp4");
 
   // Attempt hyperframes render
-  // npx hyperframes render --output ../brag.mp4 --quality <draft|high>
+  // npx hyperframes render --output ../shipshow.mp4 --quality <draft|high>
   const args = ["hyperframes", "render", "--output", videoOutput, "--quality", quality];
   const isWin = process.platform === "win32";
   const cmd = isWin ? "npx.cmd" : "npx";
@@ -1823,18 +1828,32 @@ export function renderAndValidateVideo({
     if (existsSync(videoOutput)) {
       try { unlinkSync(videoOutput); } catch {}
     }
+    if (existsSync(legacyVideoOutput)) {
+      try { unlinkSync(legacyVideoOutput); } catch {}
+    }
     throw renderError("RENDER_FAILED", `Hyperframes render failed (exit ${res.status}):\n${res.stderr || res.stdout}`);
   }
 
-  // Validate output video file
-  if (!existsSync(videoOutput)) {
+  // Validate output video file (accept either shipshow.mp4 or legacy brag.mp4)
+  const primaryExists = existsSync(videoOutput);
+  const legacyExists = existsSync(legacyVideoOutput);
+  if (!primaryExists && !legacyExists) {
     throw renderError("OUTPUT_VIDEO_MISSING", `Render reported success but "${videoOutput}" does not exist.`);
   }
 
-  const stat = statSync(videoOutput);
+  const resolvedVideo = primaryExists ? videoOutput : legacyVideoOutput;
+  const stat = statSync(resolvedVideo);
   if (stat.size === 0) {
     try { unlinkSync(videoOutput); } catch {}
+    try { unlinkSync(legacyVideoOutput); } catch {}
     throw renderError("OUTPUT_VIDEO_EMPTY", `Rendered video file is 0 bytes.`);
+  }
+
+  // Ensure both primary and legacy exist if one was generated
+  if (primaryExists && !legacyExists) {
+    try { copyFileSync(videoOutput, legacyVideoOutput); } catch {}
+  } else if (!primaryExists && legacyExists) {
+    try { copyFileSync(legacyVideoOutput, videoOutput); } catch {}
   }
 
   // Probe with ffprobe if available
@@ -1852,11 +1871,13 @@ export function renderAndValidateVideo({
       const videoStream = probeJson.streams?.find((s) => s.codec_type === "video");
       if (!videoStream) {
         try { unlinkSync(videoOutput); } catch {}
+        try { unlinkSync(legacyVideoOutput); } catch {}
         throw renderError("INVALID_VIDEO_STREAM", "Rendered file contains no valid video stream.");
       }
       actualDuration = parseFloat(probeJson.format?.duration || "0");
       if (actualDuration <= 0) {
         try { unlinkSync(videoOutput); } catch {}
+        try { unlinkSync(legacyVideoOutput); } catch {}
         throw renderError("INVALID_DURATION", `Rendered video duration is <= 0 (${actualDuration}s).`);
       }
       // Tolerance: duration within ±3 seconds of estimated
@@ -1871,7 +1892,7 @@ export function renderAndValidateVideo({
   // Shorts BGM & Sidechain Ducking Pass (Phase 13.5)
   const bgmConfig = storyboard?.metadata?.shorts_config?.bgm;
   if (bgmConfig && bgmConfig.track) {
-    const rawVideoPath = path.join(outputDir, "brag_raw.mp4");
+    const rawVideoPath = path.join(outputDir, "shipshow_raw.mp4");
     copyFileSync(videoOutput, rawVideoPath);
 
     let trackPath = bgmConfig.track;
@@ -1915,8 +1936,14 @@ export function renderAndValidateVideo({
     }
   }
 
+  // Maintain backward-compatible legacy alias: brag.mp4 (deprecated, removed in v0.2.0)
+  try {
+    copyFileSync(videoOutput, legacyVideoOutput);
+    process.stderr.write("Warning (DEPRECATED): Writing legacy alias 'brag.mp4'. This alias is deprecated and will be removed in ShipShow v0.2.0. Please update scripts to consume 'shipshow.mp4'.\n");
+  } catch {}
+
   const finalStat = statSync(videoOutput);
-  return { videoOutput, sizeBytes: finalStat.size };
+  return { videoOutput, legacyVideoOutput, sizeBytes: finalStat.size };
 }
 
 export function main(argv = process.argv.slice(2)) {

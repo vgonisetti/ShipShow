@@ -31,7 +31,7 @@ ShipShow requires the following core tools for local analysis and video renderin
   - Windows: `winget install Gyan.FFmpeg`
   - macOS: `brew install ffmpeg`
   - Linux: `sudo apt install ffmpeg`
-- **Hyperframes**: Installed as a project devDependency:
+- **Hyperframes**: Installed as a project dependency:
   ```bash
   npm install
   ```
@@ -159,7 +159,7 @@ node bin/shipshow.mjs render \
   --no-audio \
   --quality draft
 ```
-The rendered video will be validated with `ffprobe` and output to `/tmp/render-output/brag.mp4`.
+The rendered video will be validated with `ffprobe` and output to `/tmp/render-output/shipshow.mp4` (with a legacy `brag.mp4` alias).
 
 ---
 
@@ -213,7 +213,7 @@ Run the full regression test suite across all modules:
 ```bash
 npm test
 ```
-All **292 tests** across 24 suites pass cleanly without external network calls.
+All **328 tests** across 24 suites pass cleanly without external network calls.
 
 ---
 
@@ -224,8 +224,8 @@ ShipShow includes a multi-platform GitHub Actions workflow (`.github/workflows/c
 | Operating System | Runner Image | Node.js Versions | Media Prerequisites | Verification Status |
 |---|---|---|---|---|
 | **Windows** | `windows-latest` | `22.x`, `24.x` | FFmpeg 9.0+ (`winget install Gyan.FFmpeg`) | **Verified** (Local + CI) |
-| **Ubuntu Linux** | `ubuntu-latest` | `22.x`, `24.x` | `sudo apt-get install -y ffmpeg` | **CI Ready** (Automated matrix) |
-| **macOS** | `macos-latest` | `22.x`, `24.x` | `brew install ffmpeg` | **CI Ready** (Automated matrix) |
+| **Ubuntu Linux** | `ubuntu-latest` | `22.x`, `24.x` | `sudo apt-get install -y ffmpeg` | **CI Ready** (Fix staged, pending remote verification) |
+| **macOS** | `macos-latest` | `22.x`, `24.x` | `brew install ffmpeg` | **CI Ready** (Fix staged, pending remote verification) |
 
 ### Platform Security Models
 - **Windows**: Keys default to `%USERPROFILE%\.shipshow\signing.key` with NTFS DACL inheritance stripped and access restricted exclusively to the active user's SID.

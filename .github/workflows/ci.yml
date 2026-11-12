@@ -73,9 +73,13 @@ jobs:
           SHIPSHOW_KEY_DIR: ${{ runner.temp }}/shipshow-ci-keys
 
       - name: Run Test Suite
-        run: npm test
+        run: npm test | tee test-runner.log
+        shell: bash
         env:
           SHIPSHOW_KEY_DIR: ${{ runner.temp }}/shipshow-ci-keys
+
+      - name: Verify Documented Test Count
+        run: node scripts/ci/sync-test-count.mjs --verify --warn-only --from-file test-runner.log
 
       - name: Verify Clean Package and Installation
         run: |

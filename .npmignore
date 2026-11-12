@@ -3,8 +3,16 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Temporary and test artifacts
+# Temporary, cache and test artifacts
 *.log
 .DS_Store
 Thumbs.db
 Desktop.ini
+repomix-output.xml
+
+# Exclude heavy example datasets and large mockup images from published package
+faceless-shorts/**/*.png
+faceless-shorts/**/example/data/*.json
+faceless-shorts/**/example/data/*.txt
+faceless-shorts/**/example/sheet.html
+faceless-shorts/**/example/tools/

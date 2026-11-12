@@ -706,6 +706,7 @@ test("CLI: animated_diagram storyboard stages successfully with --skip-render", 
 
     const html = readFileSync(path.join(outDir, "composition", "index.html"), "utf8");
     assert.ok(html.includes("<svg"), "Staged composition must contain SVG motion scene");
+    assert.equal(existsSync(path.join(outDir, "shipshow.mp4")), false, "Video must NOT be rendered with --skip-render");
     assert.equal(existsSync(path.join(outDir, "brag.mp4")), false, "Video must NOT be rendered with --skip-render");
   } finally {
     rmSync(dir, { recursive: true, force: true });

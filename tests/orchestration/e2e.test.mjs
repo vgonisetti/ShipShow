@@ -126,6 +126,7 @@ test("E2E Orchestration: Happy path with spaces in path on Windows", () => {
 
     assert.ok(existsSync(path.join(renderDir, "composition", "index.html")));
     assert.ok(existsSync(path.join(renderDir, "composition-brief.md")));
+    assert.ok(existsSync(path.join(renderDir, "shipshow-plan.md")));
     assert.ok(existsSync(path.join(renderDir, "brag-plan.md")));
     assert.ok(existsSync(path.join(renderDir, "composition", "assets", "evidence", "ev-1.png")));
   } finally {

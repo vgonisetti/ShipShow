@@ -421,6 +421,7 @@ test("Gate B: --skip-render staging, brief generation, and asset isolation", () 
     assert.match(res.stdout, /Composition successfully staged/);
 
     // Verify staged artifacts
+    assert.ok(existsSync(path.join(outDir, "shipshow-plan.md")));
     assert.ok(existsSync(path.join(outDir, "brag-plan.md")));
     assert.ok(existsSync(path.join(outDir, "composition-brief.md")));
     assert.ok(existsSync(path.join(outDir, "composition", "index.html")));
@@ -437,6 +438,7 @@ test("Gate B: --skip-render staging, brief generation, and asset isolation", () 
     assert.match(briefContent, /Staged Asset: assets\/evidence\/ev-1\.png/);
 
     // Verify no video was rendered
+    assert.equal(existsSync(path.join(outDir, "shipshow.mp4")), false);
     assert.equal(existsSync(path.join(outDir, "brag.mp4")), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });

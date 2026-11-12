@@ -1,8 +1,8 @@
 import { writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { deriveApprovalBlockers } from "./common/utils.mjs";
-import { validateMotionScene } from "./render/motion-scene.mjs";
-import { validateScenePresentation } from "./render/presentation.mjs";
+import { deriveApprovalBlockers } from "../../scripts/common/utils.mjs";
+import { validateMotionScene } from "../../scripts/render/motion-scene.mjs";
+import { validateScenePresentation } from "../../scripts/render/presentation.mjs";
 
 const storyboard = {
   schema_version: "1.0.0",

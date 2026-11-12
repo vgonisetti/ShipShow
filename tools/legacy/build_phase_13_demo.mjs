@@ -7,10 +7,10 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { computeApprovalSignature } from "./common/utils.mjs";
-import { synthesizeVoiceover } from "./render/narration.mjs";
-import { generateSpeechCuesForStoryboard } from "./render/alignment.mjs";
-import { measurePeakVolumeDb, probeMediaAudio } from "./render/audio.mjs";
+import { computeApprovalSignature } from "../../scripts/common/utils.mjs";
+import { synthesizeVoiceover } from "../../scripts/render/narration.mjs";
+import { generateSpeechCuesForStoryboard } from "../../scripts/render/alignment.mjs";
+import { measurePeakVolumeDb, probeMediaAudio } from "../../scripts/render/audio.mjs";
 
 const ROOT = path.resolve(".");
 const BASE_DIR = path.resolve("validation_run/phase_13_demo");

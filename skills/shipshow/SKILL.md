@@ -16,7 +16,7 @@ ShipShow requires only standard local tools and operates 100% offline.
 - **Node.js**: `v22+` (v24 LTS recommended).
 - **Git**: `>=2.30.0` installed and available on `PATH`.
 - **FFmpeg & ffprobe**: Required for media ingestion, video probing, and rendering.
-- **Hyperframes**: `v0.8+` (`npm install --save-dev hyperframes@0.8.156`).
+- **Hyperframes**: `v0.8+` (included in project dependencies, or installed via npm).
 - **Neural Voiceover (Optional)**: Kokoro ONNX model weights and runtime for natural offline narration (gracefully falls back if absent).
 
 ### Run Environment Diagnostics
@@ -46,9 +46,12 @@ Available subcommands:
 - `doctor`: Inspect local dependencies and environment readiness.
 - `analyze`: Analyze Git repository commits between refs and identify candidate features.
 - `ingest`: Catalogue and verify genuine product screenshots and screen recordings.
-- `plan`: Generate a reviewable storyboard combining release analysis and evidence.
+- `plan`: Generate a reviewable storyboard combining release analysis and evidence (`--timing-policy warn|expand|strict`).
 - `approve`: Validate and mark a reviewable storyboard as approved for rendering.
-- `render`: Stage composition and render MP4 marketing video with Hyperframes.
+- `rotate-key`: Rotate local approval signing key and backup existing key.
+- `voiceover`: Generate neural (Kokoro) or SAPI narration audio from approved storyboard (`--timing-policy warn|strict`).
+- `render`: Stage composition and render MP4 marketing video with Hyperframes (`--timing-policy warn|strict`).
+- `map-release`: Analyze repository architecture, extract components/flows, and propose candidate motion diagram scenes.
 
 ---
 
@@ -153,6 +156,22 @@ node bin/shipshow.mjs plan \
 ```
 - **Fails if**: Any feature scene lacks genuine evidence or contains unresolved blockers (`APPROVAL_BLOCKED`).
 
+### Stage 4b: Narration Voiceover Generation (Optional)
+Generate neural or OS narration audio for an approved storyboard:
+```bash
+# Kokoro neural TTS (auto fallback to SAPI if unavailable):
+node bin/shipshow.mjs voiceover \
+  --storyboard <artifacts-dir>/storyboard.json \
+  --voice af_heart \
+  --out-dir <render-output-dir>/audio \
+  --timing-policy warn
+
+# Enforce strict timing validation (rejects if voiceover duration exceeds scene):
+node bin/shipshow.mjs voiceover \
+  --storyboard <artifacts-dir>/storyboard.json \
+  --timing-policy strict
+```
+
 ### Stage 5: Secure Composition Staging & Rendering
 Invoke the secure rendering adapter:
 ```bash
@@ -163,16 +182,37 @@ node bin/shipshow.mjs render \
   --output-dir <render-output-dir> \
   --skip-render
 
-# Full render to MP4:
+# Full render to MP4 (with audio/narration if present):
 node bin/shipshow.mjs render \
   --storyboard <artifacts-dir>/storyboard.json \
   --evidence-manifest <artifacts-dir>/evidence-manifest.json \
   --output-dir <render-output-dir> \
+  --voice af_heart \
   --quality draft
 ```
 - **Direct script alternative**: `node scripts/render/adapter.mjs ...`
 - **Readiness Gate**: Adapter re-verifies disk files and hashes. Rejects unapproved storyboards or tampered files.
-- **Output**: `brag-plan.md`, `composition-brief.md`, `composition/index.html`, and `brag.mp4`.
+- **Output**: `shipshow-plan.md` (and legacy `brag-plan.md`), `composition-brief.md`, `composition/index.html`, and `shipshow.mp4` (and legacy `brag.mp4`).
+
+### Stage 6: Supplementary Utilities
+
+#### Repository Architecture Mapping (`map-release`)
+Analyze repository components, endpoints, and runtime data flows to generate animated SVG diagram scenes:
+```bash
+node bin/shipshow.mjs map-release \
+  --repo <repo-path> \
+  --from <base-ref> \
+  --to HEAD \
+  --format 16:9 \
+  --out <artifacts-dir>/diagrams
+```
+
+#### Approval Key Lifecycle (`rotate-key`)
+Rotate the local HMAC approval signing key with automated backup:
+```bash
+node bin/shipshow.mjs rotate-key
+# Stored securely in ~/.shipshow/signing.key (or $SHIPSHOW_KEY_DIR)
+```
 
 ---
 

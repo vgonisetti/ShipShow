@@ -277,8 +277,9 @@ test("Phase 13.5: renderAndValidateVideo handles BGM ducking pass and respects m
     const compDir = path.join(tmpDir, "composition");
     mkdirSync(compDir, { recursive: true });
 
-    // Mock video output created by hyperframes
-    const fakeVideoOutput = path.join(tmpDir, "brag.mp4");
+    // Video output created by hyperframes (shipshow.mp4 with legacy brag.mp4 alias)
+    const fakeVideoOutput = path.join(tmpDir, "shipshow.mp4");
+    const legacyVideoOutput = path.join(tmpDir, "brag.mp4");
 
     // Case 1: Storyboard specifies non-existent BGM track -> throws BGM_FILE_NOT_FOUND
     const storyboardMissingBgm = {
@@ -323,6 +324,7 @@ test("Phase 13.5: renderAndValidateVideo handles BGM ducking pass and respects m
       storyboard: storyboardNoBgm,
     });
     assert.equal(res.videoOutput, fakeVideoOutput);
+    assert.ok(existsSync(legacyVideoOutput));
     assert.ok(res.sizeBytes > 0);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });

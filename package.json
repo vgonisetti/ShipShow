@@ -1,6 +1,5 @@
 {
   "name": "shipshow",
-  "private": true,
   "version": "0.1.0",
   "license": "MIT",
   "description": "Turn Git releases into genuine, evidence-backed product demo videos and marketing assets using local release analysis and Hyperframes.",
@@ -17,6 +16,8 @@
     "bin",
     "scripts",
     "schemas",
+    "skills",
+    "assets",
     "README.md",
     "LICENSE"
   ],
@@ -37,7 +38,9 @@
     "rotate-key": "node bin/shipshow.mjs rotate-key",
     "voiceover": "node bin/shipshow.mjs voiceover",
     "render": "node scripts/render/adapter.mjs",
-    "map-release": "node scripts/repo/map-release.mjs"
+    "map-release": "node scripts/repo/map-release.mjs",
+    "verify-test-count": "node scripts/ci/sync-test-count.mjs --verify",
+    "update-test-count": "node scripts/ci/sync-test-count.mjs --update"
   },
   "dependencies": {
     "hyperframes": "^0.8.156"
