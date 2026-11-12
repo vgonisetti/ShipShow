@@ -9,7 +9,7 @@ import path from "node:path";
 import { gateError } from "./gate.mjs";
 import { measureAudioDuration } from "./narration.mjs";
 import { estimateSpeechDuration } from "../common/timing.mjs";
-import { generateHyperframesIndexHtml } from "./adapter.mjs";
+import { generateHyperframesIndexHtml } from "./templates/index.mjs";
 
 /**
  * Gate B: Composition Staging

@@ -1,0 +1,1172 @@
+import { escapeHtml, renderError } from "../gate.mjs";
+import { resolveSafeZone, resolveScenePresentation } from "../presentation.mjs";
+import { renderMotionSceneSection } from "../motion-scene.mjs";
+
+/**
+ * Builds kinetic HTML elements and animated CSS keyframes for a scene's caption cues.
+ *
+ * @param {object} params
+ * @param {object} params.scene - Scene object with caption_cues.
+ * @param {number} params.dur - Suggested scene duration in seconds.
+ * @param {object} [params.shortsConfig] - Storyboard shorts_config.
+ * @param {Array<string>} params.dynamicKeyframes - Collector for generated CSS keyframes.
+ * @param {boolean} [params.hasAudio=true] - Whether narration audio is present.
+ * @returns {string} HTML markup for the kinetic caption container.
+ */
+export function buildSceneCaptionElements({ scene, dur, shortsConfig, dynamicKeyframes, hasAudio = true }) {
+  const cues = scene.caption_cues;
+  if (!Array.isArray(cues) || cues.length === 0) {
+    return "";
+  }
+
+  const captionStyle = shortsConfig?.caption_style || "kinetic_pop";
+  const rawPos = shortsConfig?.caption_position;
+  const captionPos = rawPos === "center" ? "center" : (rawPos === "top" ? "top" : "lower_third");
+  const audioOffset = hasAudio ? 0.15 : 0;
+
+  // Group cues by segment_id
+  const segmentMap = new Map();
+  for (const cue of cues) {
+    const sId = cue.segment_id || "seg-1";
+    if (!segmentMap.has(sId)) {
+      segmentMap.set(sId, {
+        id: sId,
+        cues: [],
+        start: cue.start,
+        end: cue.end,
+      });
+    }
+    const seg = segmentMap.get(sId);
+    seg.cues.push(cue);
+    seg.start = Math.min(seg.start, cue.start);
+    seg.end = Math.max(seg.end, cue.end);
+  }
+
+  const segments = Array.from(segmentMap.values());
+  const segmentHtmls = [];
+
+  for (let sIdx = 0; sIdx < segments.length; sIdx++) {
+    const seg = segments[sIdx];
+    const segAnimName = `seg-${scene.id}-${seg.id}`;
+
+    // Timeline percentages within the scene
+    const segStart = audioOffset + seg.start;
+    const segEnd = audioOffset + seg.end + 0.15; // brief hold after spoken
+    const p0 = Math.max(0, Math.min(100, (segStart / dur) * 100));
+    const p1 = Math.max(0, Math.min(100, ((segStart + 0.05) / dur) * 100));
+    const p2 = Math.max(0, Math.min(100, ((segEnd - 0.05) / dur) * 100));
+    const p3 = Math.max(0, Math.min(100, (segEnd / dur) * 100));
+
+    dynamicKeyframes.push(`
+      @keyframes ${segAnimName} {
+        0%, ${p0.toFixed(2)}% { opacity: 0; transform: translateY(8px); visibility: hidden; }
+        ${p1.toFixed(2)}% { opacity: 1; transform: translateY(0); visibility: visible; }
+        ${p2.toFixed(2)}% { opacity: 1; transform: translateY(0); visibility: visible; }
+        ${p3.toFixed(2)}%, 100% { opacity: 0; transform: translateY(-8px); visibility: hidden; }
+      }
+    `);
+
+    const wordHtmls = [];
+    for (let wIdx = 0; wIdx < seg.cues.length; wIdx++) {
+      const cue = seg.cues[wIdx];
+      const wordAnimName = `word-${scene.id}-${seg.id}-${wIdx}`;
+      const wStart = audioOffset + cue.start;
+      const wEnd = audioOffset + cue.end;
+
+      const wp0 = Math.max(0, Math.min(100, (wStart / dur) * 100));
+      const wp1 = Math.max(0, Math.min(100, (wEnd / dur) * 100));
+      const wpLead = Math.min(wp1, wp0 + 0.4);
+      const wpTrail = Math.min(100, wp1 + 0.4);
+
+      if (captionStyle === "karaoke_glow") {
+        dynamicKeyframes.push(`
+          @keyframes ${wordAnimName} {
+            0%, ${wp0.toFixed(2)}% {
+              color: rgba(255, 255, 255, 0.45);
+              text-shadow: none;
+              transform: scale(1);
+            }
+            ${wpLead.toFixed(2)}%, ${wp1.toFixed(2)}% {
+              color: #60A5FA;
+              text-shadow: 0 0 25px #3B82F6, 0 0 50px rgba(59, 130, 246, 0.6);
+              transform: scale(1.08);
+            }
+            ${wpTrail.toFixed(2)}%, 100% {
+              color: #F1F5F9;
+              text-shadow: none;
+              transform: scale(1);
+            }
+          }
+        `);
+      } else if (captionStyle === "subtle_clean") {
+        dynamicKeyframes.push(`
+          @keyframes ${wordAnimName} {
+            0%, ${wp0.toFixed(2)}% {
+              color: rgba(255, 255, 255, 0.5);
+              background: transparent;
+            }
+            ${wpLead.toFixed(2)}%, ${wp1.toFixed(2)}% {
+              color: #FFFFFF;
+              background: rgba(59, 130, 246, 0.3);
+            }
+            ${wpTrail.toFixed(2)}%, 100% {
+              color: rgba(255, 255, 255, 0.85);
+              background: transparent;
+            }
+          }
+        `);
+      } else {
+        // Default: kinetic_pop
+        dynamicKeyframes.push(`
+          @keyframes ${wordAnimName} {
+            0%, ${wp0.toFixed(2)}% {
+              color: rgba(255, 255, 255, 0.45);
+              transform: scale(1);
+              text-shadow: none;
+            }
+            ${wpLead.toFixed(2)}%, ${wp1.toFixed(2)}% {
+              color: #FACC15;
+              transform: scale(1.15);
+              text-shadow: 0 0 24px rgba(250, 204, 21, 0.65), 0 2px 8px rgba(0, 0, 0, 0.8);
+            }
+            ${wpTrail.toFixed(2)}%, 100% {
+              color: #FFFFFF;
+              transform: scale(1);
+              text-shadow: none;
+            }
+          }
+        `);
+      }
+
+      const claimAttr = cue.claim_ids?.length > 0 ? ` data-claim-ids="${escapeHtml(cue.claim_ids.join(","))}"` : "";
+      const methodAttr = ` data-alignment="${escapeHtml(cue.alignment_method || "approximate_syllable")}"`;
+
+      wordHtmls.push(
+        `<span class="caption-word word-${wIdx}" style="animation: ${wordAnimName} ${dur}s ease-in-out both;"${claimAttr}${methodAttr}>${escapeHtml(cue.text)}</span>`
+      );
+    }
+
+    segmentHtmls.push(`
+      <div class="caption-segment segment-${escapeHtml(seg.id)}" style="animation: ${segAnimName} ${dur}s ease-in-out both;">
+        ${wordHtmls.join(" ")}
+      </div>
+    `);
+  }
+
+  return `
+    <div class="shorts-caption-container caption-style-${escapeHtml(captionStyle)} caption-pos-${escapeHtml(captionPos)}">
+      ${segmentHtmls.join("\n      ")}
+    </div>
+  `;
+}
+
+export function generateHyperframesIndexHtml(storyboard, stagedAssetMap, stagedAudioMap = new Map()) {
+  const m = storyboard.metadata;
+  const brand = m.brand || {};
+  const globalFormat = m.format || "9:16";
+  const defaultTemplate = m.layout_template || (globalFormat === "9:16" ? "mobile_portrait" : "desktop_landscape");
+
+  const isVertical = defaultTemplate === "mobile_portrait" || globalFormat === "9:16";
+  const width = isVertical ? 1080 : 1920;
+  const height = isVertical ? 1920 : (globalFormat === "1:1" ? 1080 : 1080);
+
+  // Platform safe-zone resolution (Phase 13.1 / Phase 13.2)
+  const safeZone = (isVertical && m.shorts_config)
+    ? resolveSafeZone(m.shorts_config.platform_profile)
+    : null;
+
+  const sceneHtmls = [];
+  const audioElements = [];
+  const dynamicKeyframes = [];
+  let currentTime = 0;
+
+  for (let i = 0; i < storyboard.scenes.length; i++) {
+    const scene = storyboard.scenes[i];
+    const dur = scene.suggested_duration_seconds;
+    const pres = resolveScenePresentation(scene, m);
+    const activeSafeZone = pres.safe_zone || safeZone;
+
+    // Audio cue staging
+    if (stagedAudioMap && stagedAudioMap.has(scene.id)) {
+      const audioEntry = stagedAudioMap.get(scene.id);
+      const audioRelPath = typeof audioEntry === "string" ? audioEntry : audioEntry.path;
+      const cueDur = typeof audioEntry === "object" && audioEntry.duration ? audioEntry.duration : null;
+      const maxWindow = Math.max(0.5, dur - 0.2);
+      const playDuration = cueDur ? Math.min(cueDur, maxWindow) : maxWindow;
+      audioElements.push(
+        `<audio src="${escapeHtml(audioRelPath)}" data-start="${(currentTime + 0.15).toFixed(2)}" data-duration="${playDuration.toFixed(2)}"></audio>`
+      );
+    }
+
+    // ── animated_diagram: delegate entirely to the motion scene engine ──────
+    if (scene.visual_source === "animated_diagram") {
+      try {
+        let motionSectionHtml = renderMotionSceneSection(scene, m, currentTime, isVertical);
+        if (isVertical && Array.isArray(scene.caption_cues) && scene.caption_cues.length > 0) {
+          const hasAudio = Boolean(stagedAudioMap && stagedAudioMap.has(scene.id));
+          const captionHtml = buildSceneCaptionElements({
+            scene,
+            dur,
+            shortsConfig: m.shorts_config,
+            dynamicKeyframes,
+            hasAudio,
+          });
+          if (captionHtml) {
+            motionSectionHtml = motionSectionHtml.replace("</section>", `${captionHtml}\n    </section>`);
+          }
+        }
+        sceneHtmls.push(motionSectionHtml);
+      } catch (err) {
+        // Already validated in Gate A; surface any runtime generation error clearly
+        throw renderError("MOTION_SCENE_RENDER_ERROR", `Failed to render motion scene "${scene.id}": ${err.message}`);
+      }
+      currentTime += dur;
+      continue;
+    }
+
+
+
+    const headline = escapeHtml(pres.headline_override || scene.creative_proposal.headline);
+    const subtext = escapeHtml(
+      pres.subtext_override !== null
+        ? pres.subtext_override
+        : (scene.creative_proposal.on_screen_text?.length > 1
+          ? scene.creative_proposal.on_screen_text.slice(1).join(" • ")
+          : "")
+    );
+    const badgeText = escapeHtml(pres.badge_text !== null ? pres.badge_text : "");
+    const ctaText = escapeHtml(pres.cta_text || "See What's New");
+
+    let visualContent = "";
+    if (scene.visual_source === "genuine_evidence" && scene.evidence_refs?.length > 0) {
+      const primaryEvId = scene.evidence_refs[0].evidence_id;
+      const primaryPath = stagedAssetMap.get(primaryEvId);
+
+      // Render masks HTML
+      const trackingMasks = (pres.masks || []).filter((msk) => msk.track_with_motion !== false);
+      const fixedMasks = (pres.masks || []).filter((msk) => msk.track_with_motion === false);
+
+      const renderMaskElement = (msk) => {
+        const isPercent = msk.coordinate_space === "percent";
+        const unit = isPercent ? "%" : "px";
+        const style = `left: ${msk.x}${unit}; top: ${msk.y}${unit}; width: ${msk.width}${unit}; height: ${msk.height}${unit}; background: ${msk.color || "#000000"}; border-radius: ${msk.border_radius || 0}px;`;
+        return `<div class="claim-mask mask-${escapeHtml(msk.id)}" style="${style}" title="${escapeHtml(msk.label || msk.id)}"></div>`;
+      };
+
+      const trackingMasksHtml = trackingMasks.map(renderMaskElement).join("\n                  ");
+      const fixedMasksHtml = fixedMasks.map(renderMaskElement).join("\n                  ");
+
+      // Render highlights HTML
+      const renderHighlightElement = (hl) => {
+        const isPercent = hl.coordinate_space === "percent";
+        const unit = isPercent ? "%" : "px";
+        const animName = `hl-anim-${hl.id}`;
+        const startRatio = hl.start_time_ratio !== undefined ? hl.start_time_ratio : 0.5;
+        const p1 = Math.round(startRatio * 100);
+        const p2 = Math.min(100, Math.round((startRatio + 0.15) * 100));
+        const p3 = Math.min(100, Math.round((startRatio + 0.35) * 100));
+
+        dynamicKeyframes.push(`
+          @keyframes ${animName} {
+            0%, ${p1}% { opacity: 0; transform: scale(0.96); }
+            ${p2}% { opacity: 1; transform: scale(1); }
+            ${p3}% { opacity: 0.9; transform: scale(1); }
+            100% { opacity: 0.75; transform: scale(1); }
+          }
+        `);
+
+        const color = hl.color || brand.accent_color || "#3B82F6";
+        const style = `left: ${hl.x}${unit}; top: ${hl.y}${unit}; width: ${hl.width}${unit}; height: ${hl.height}${unit}; border-radius: ${hl.border_radius || 20}px; border: 2px solid ${color}; box-shadow: 0 0 35px ${color}; animation: ${animName} ${dur}s ease-in-out both;`;
+        return `<div class="visual-highlight highlight-${escapeHtml(hl.type)} highlight-${escapeHtml(hl.id)}" style="${style}"></div>`;
+      };
+
+      const trackingHighlights = (pres.highlights || []).filter((hl) => hl.track_with_motion === true);
+      const fixedHighlights = (pres.highlights || []).filter((hl) => hl.track_with_motion !== true);
+
+      const trackingHighlightsHtml = trackingHighlights.map(renderHighlightElement).join("\n                  ");
+      const fixedHighlightsHtml = fixedHighlights.map(renderHighlightElement).join("\n                  ");
+
+      // Motion handling
+      let mediaHtml = "";
+      const motion = pres.motion || { type: "static" };
+
+      if (motion.type === "scroll") {
+        const animName = `scroll-${scene.id}`;
+        const startY = motion.start_offset_px || 0;
+        const endY = motion.end_offset_px !== undefined ? motion.end_offset_px : -560;
+        const motionDur = motion.duration_seconds || dur;
+        dynamicKeyframes.push(`
+          @keyframes ${animName} {
+            0% { transform: translateY(${startY}px); }
+            15% { transform: translateY(${startY}px); }
+            80% { transform: translateY(${endY}px); }
+            100% { transform: translateY(${endY}px); }
+          }
+        `);
+        mediaHtml = `
+          <div class="scroll-track track-${escapeHtml(scene.id)}" style="animation: ${animName} ${motionDur}s cubic-bezier(0.25, 1, 0.5, 1) 0.5s both;">
+            <img src="${escapeHtml(primaryPath)}" alt="${headline}" class="app-img img-scroll" />
+            ${trackingMasksHtml}
+            ${trackingHighlightsHtml}
+          </div>
+        `;
+      } else if (motion.type === "swipe") {
+        const hasSecondary = scene.evidence_refs.length > 1;
+        const secondaryEvId =
+          motion.swipe_secondary_evidence_id || (hasSecondary ? scene.evidence_refs[1].evidence_id : null);
+        const secondaryPath = secondaryEvId ? stagedAssetMap.get(secondaryEvId) : null;
+        const motionDur = motion.duration_seconds || dur;
+
+        if (secondaryPath) {
+          const outAnim = `swipe-out-${scene.id}`;
+          const inAnim = `swipe-in-${scene.id}`;
+          dynamicKeyframes.push(`
+            @keyframes ${outAnim} {
+              0% { transform: translateX(0) translateY(0); opacity: 1; }
+              36% { transform: translateX(0) translateY(-60px); opacity: 1; }
+              48%, 100% { transform: translateX(-100%) translateY(-60px); opacity: 0; }
+            }
+            @keyframes ${inAnim} {
+              0%, 42% { transform: translateX(100%); opacity: 0; }
+              50% { transform: translateX(0) translateY(0); opacity: 1; }
+              75%, 100% { transform: translateX(0) translateY(-145px) scale(1.02); opacity: 1; }
+            }
+          `);
+          mediaHtml = `
+            <div class="swipe-container" style="position: relative; width: 100%; height: 100%;">
+              <img src="${escapeHtml(primaryPath)}" alt="Primary View" class="app-img" style="position: absolute; top: 0; left: 0; width: 100%; animation: ${outAnim} ${motionDur}s cubic-bezier(0.4, 0, 0.2, 1) both;" />
+              <img src="${escapeHtml(secondaryPath)}" alt="Secondary View" class="app-img" style="position: absolute; top: 0; left: 0; width: 100%; animation: ${inAnim} ${motionDur}s cubic-bezier(0.4, 0, 0.2, 1) both;" />
+              ${trackingMasksHtml}
+              ${trackingHighlightsHtml}
+            </div>
+          `;
+        } else {
+          const driftAnim = `drift-${scene.id}`;
+          dynamicKeyframes.push(`
+            @keyframes ${driftAnim} {
+              0% { transform: translateY(0); }
+              100% { transform: translateY(-80px); }
+            }
+          `);
+          mediaHtml = `
+            <img src="${escapeHtml(primaryPath)}" alt="${headline}" class="app-img" style="animation: ${driftAnim} ${motionDur}s ease-out both;" />
+            ${trackingMasksHtml}
+            ${trackingHighlightsHtml}
+          `;
+        }
+      } else if (motion.type === "zoom") {
+        const zoomAnim = `zoom-${scene.id}`;
+        const startY = motion.start_offset_px !== undefined ? motion.start_offset_px : -70;
+        const endY = motion.end_offset_px !== undefined ? motion.end_offset_px : -165;
+        const startScale = motion.start_scale !== undefined ? motion.start_scale : 1.0;
+        const endScale = motion.end_scale !== undefined ? motion.end_scale : 1.08;
+        const origX = motion.origin_x_percent !== undefined ? motion.origin_x_percent : 50;
+        const origY = motion.origin_y_percent !== undefined ? motion.origin_y_percent : 80;
+        const motionDur = motion.duration_seconds || dur;
+        dynamicKeyframes.push(`
+          @keyframes ${zoomAnim} {
+            0%, 25% { transform: translateY(${startY}px) scale(${startScale}); }
+            70%, 100% { transform: translateY(${endY}px) scale(${endScale}); transform-origin: ${origX}% ${origY}%; }
+          }
+        `);
+        mediaHtml = `
+          <img src="${escapeHtml(primaryPath)}" alt="${headline}" class="app-img" style="animation: ${zoomAnim} ${motionDur}s cubic-bezier(0.25, 1, 0.5, 1) both;" />
+          ${trackingMasksHtml}
+          ${trackingHighlightsHtml}
+        `;
+      } else if (motion.type === "drift") {
+        const driftAnim = `drift-${scene.id}`;
+        const motionDur = motion.duration_seconds || dur;
+        dynamicKeyframes.push(`
+          @keyframes ${driftAnim} {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(-80px); }
+          }
+        `);
+        mediaHtml = `
+          <img src="${escapeHtml(primaryPath)}" alt="${headline}" class="app-img" style="animation: ${driftAnim} ${motionDur}s ease-out both;" />
+          ${trackingMasksHtml}
+          ${trackingHighlightsHtml}
+        `;
+      } else {
+        mediaHtml = `
+          <img src="${escapeHtml(primaryPath)}" alt="${headline}" class="app-img" />
+          ${trackingMasksHtml}
+          ${trackingHighlightsHtml}
+        `;
+      }
+
+      // Template framing
+      const template = pres.layout_template || defaultTemplate;
+      const responsiveStyle = activeSafeZone
+        ? ` style="max-width: ${activeSafeZone.safeWidth}px; max-height: ${Math.max(100, activeSafeZone.safeHeight - 160)}px;"`
+        : "";
+      if (template === "browser_window") {
+        visualContent = `
+          <div class="browser-window browser-entrance"${responsiveStyle}>
+            <div class="browser-titlebar">
+              <div class="browser-dots">
+                <span class="dot dot-close"></span>
+                <span class="dot dot-minimize"></span>
+                <span class="dot dot-maximize"></span>
+              </div>
+              <div class="browser-address-bar">
+                <span class="browser-lock-icon">🔒</span>
+                <span class="browser-url-text">${escapeHtml((brand.name || "app").toLowerCase().replace(/[^a-z0-9]/g, ""))}.app</span>
+              </div>
+            </div>
+            <div class="browser-viewport">
+              ${mediaHtml}
+              ${fixedMasksHtml}
+              ${fixedHighlightsHtml}
+            </div>
+          </div>
+        `;
+      } else if (template === "desktop_landscape") {
+        visualContent = `
+          <div class="desktop-card desktop-entrance"${responsiveStyle}>
+            <div class="desktop-viewport">
+              ${mediaHtml}
+              ${fixedMasksHtml}
+              ${fixedHighlightsHtml}
+            </div>
+          </div>
+        `;
+      } else if (template === "frameless") {
+        visualContent = `
+          <div class="frameless-container"${responsiveStyle}>
+            ${mediaHtml}
+            ${fixedMasksHtml}
+            ${fixedHighlightsHtml}
+          </div>
+        `;
+      } else {
+        // Default: mobile_portrait
+        visualContent = `
+          <div class="phone-mockup phone-entrance"${responsiveStyle}>
+            <div class="phone-speaker"></div>
+            <div class="phone-screen">
+              ${mediaHtml}
+              ${fixedMasksHtml}
+              ${fixedHighlightsHtml}
+            </div>
+          </div>
+        `;
+      }
+    } else if (scene.purpose === "hook") {
+      // Intro motion graphic
+      const introPills = Array.from(
+        new Set(
+          storyboard.scenes
+            .filter((s) => s.purpose !== "hook" && s.purpose !== "summary_outro")
+            .map((s) => s.related_features?.[0]?.capability || s.creative_proposal?.headline)
+            .filter(Boolean)
+        )
+      ).slice(0, 3);
+
+      const pillTagsHtml = (introPills.length > 0 ? introPills : ["Fast Analytics", "Smart Workflows", "Instant Reports"])
+        .map((tag) => `<div class="feature-tag"><span>${escapeHtml(tag)}</span></div>`)
+        .join("\n          ");
+
+      visualContent = `
+        <div class="hero-emblem-wrap">
+          <div class="hero-emblem-halo"></div>
+          <div class="hero-emblem-card">
+            <span class="hero-spark">✦</span>
+          </div>
+        </div>
+        <div class="hero-features-row">
+          ${pillTagsHtml}
+        </div>
+      `;
+    } else if (scene.purpose === "summary_outro") {
+      // Outro motion graphic
+      visualContent = `
+        <div class="outro-emblem-wrap">
+          <div class="outro-emblem-halo"></div>
+          <div class="outro-emblem-card">
+            <span class="outro-spark">✦</span>
+          </div>
+        </div>
+        <div class="outro-cta-row">
+          <div class="outro-pill outro-cta-button">${ctaText}</div>
+        </div>
+      `;
+    }
+
+    const hasAudio = Boolean(stagedAudioMap && stagedAudioMap.has(scene.id));
+    const captionHtml = isVertical && Array.isArray(scene.caption_cues) && scene.caption_cues.length > 0
+      ? buildSceneCaptionElements({
+          scene,
+          dur,
+          shortsConfig: m.shorts_config,
+          dynamicKeyframes,
+          hasAudio,
+        })
+      : "";
+
+    if (isVertical) {
+      if (scene.purpose === "hook" || scene.purpose === "summary_outro") {
+        sceneHtmls.push(`
+    <section class="scene clip scene-card-center${activeSafeZone ? " has-safe-zone" : ""}" id="${escapeHtml(scene.id)}" data-start="${currentTime}" data-duration="${dur}">
+      <div class="ambient-glow"></div>
+      <div class="intro-outro-box">
+        ${badgeText ? `<div class="scene-badge">${badgeText}</div>` : ""}
+        <h1 class="hero-headline">${headline}</h1>
+        ${subtext ? `<p class="hero-subtext">${subtext}</p>` : ""}
+        ${visualContent}
+      </div>
+      ${captionHtml}
+    </section>
+        `);
+      } else {
+        sceneHtmls.push(`
+    <section class="scene clip scene-card-app${activeSafeZone ? " has-safe-zone" : ""}" id="${escapeHtml(scene.id)}" data-start="${currentTime}" data-duration="${dur}">
+      <div class="ambient-glow"></div>
+      <header class="app-header-block">
+        ${badgeText ? `<div class="scene-badge">${badgeText}</div>` : ""}
+        <h2 class="scene-headline">${headline}</h2>
+        ${subtext ? `<p class="scene-subtext">${subtext}</p>` : ""}
+      </header>
+      <div class="phone-stage stage-container"${activeSafeZone ? ` style="max-width: ${activeSafeZone.safeWidth}px; max-height: ${Math.max(100, activeSafeZone.safeHeight - 160)}px;"` : ""}>
+        ${visualContent}
+      </div>
+      ${captionHtml}
+    </section>
+        `);
+      }
+    } else {
+      // Horizontal layout (16:9)
+      if (scene.purpose === "hook" || scene.purpose === "summary_outro") {
+        sceneHtmls.push(`
+    <section class="scene clip scene-card-center" id="${escapeHtml(scene.id)}" data-start="${currentTime}" data-duration="${dur}">
+      <div class="ambient-glow"></div>
+      <div class="intro-outro-box">
+        ${badgeText ? `<div class="scene-badge">${badgeText}</div>` : ""}
+        <h1 class="hero-headline">${headline}</h1>
+        ${subtext ? `<p class="hero-subtext">${subtext}</p>` : ""}
+        ${visualContent}
+      </div>
+    </section>
+        `);
+      } else {
+        sceneHtmls.push(`
+    <section class="scene clip scene-card-horizontal" id="${escapeHtml(scene.id)}" data-start="${currentTime}" data-duration="${dur}">
+      <header class="horizontal-header-block">
+        ${badgeText ? `<div class="scene-badge">${badgeText}</div>` : ""}
+        <h2 class="scene-headline">${headline}</h2>
+        ${subtext ? `<p class="scene-subtext">${subtext}</p>` : ""}
+      </header>
+      <div class="horizontal-stage">
+        ${visualContent}
+      </div>
+    </section>
+        `);
+      }
+    }
+
+    currentTime += dur;
+  }
+
+  const totalDuration = currentTime;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=${width}, height=${height}, initial-scale=1.0">
+  <title>${escapeHtml(m.title)}</title>
+  <style>
+    :root {
+      --primary: ${escapeHtml(brand.primary_color || "#1E293B")};
+      --accent: ${escapeHtml(brand.accent_color || "#3B82F6")};
+      --font-family: ${escapeHtml(brand.font || "Inter, system-ui, sans-serif")};
+      --canvas-width: ${width}px;
+      --canvas-height: ${height}px;
+      ${safeZone ? `
+      --safe-top: ${safeZone.top}px;
+      --safe-bottom: ${safeZone.bottom}px;
+      --safe-left: ${safeZone.left}px;
+      --safe-right: ${safeZone.right}px;
+      --safe-width: ${safeZone.safeWidth}px;
+      --safe-height: ${safeZone.safeHeight}px;
+      --safe-stage-height: ${Math.max(100, safeZone.safeHeight - 160)}px;
+      --safe-padding: ${safeZone.paddingCss};
+      ` : ""}
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: var(--canvas-width);
+      height: var(--canvas-height);
+      margin: 0;
+      padding: 0;
+      background: #0B0F19;
+      color: #F8FAFC;
+      font-family: var(--font-family);
+      overflow: hidden;
+    }
+    #root {
+      position: relative;
+      width: var(--canvas-width);
+      height: var(--canvas-height);
+      overflow: hidden;
+      background: #0B0F19;
+    }
+    .clip {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Ambient & Headers */
+    .ambient-glow {
+      position: absolute;
+      top: -150px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 900px;
+      height: 650px;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.18) 0%, rgba(30, 41, 59, 0.05) 60%, transparent 80%);
+      pointer-events: none;
+      z-index: 1;
+      filter: blur(40px);
+    }
+    .app-header-block {
+      position: absolute;
+      top: 70px;
+      left: 0;
+      right: 0;
+      height: 250px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      text-align: center;
+      padding: 0 50px;
+      z-index: 10;
+    }
+    .horizontal-header-block {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      max-width: 1200px;
+      margin-bottom: 24px;
+      z-index: 10;
+    }
+    .scene-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 7px 22px;
+      border-radius: 999px;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #60A5FA;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+      backdrop-filter: blur(8px);
+    }
+    .scene-headline {
+      font-size: 50px;
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      color: #FFFFFF;
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    }
+    .scene-subtext {
+      font-size: 24px;
+      font-weight: 400;
+      color: #94A3B8;
+      line-height: 1.35;
+      margin-top: 10px;
+      max-width: 920px;
+    }
+
+    /* Stages & Containers */
+    .scene-card-app {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    .phone-stage, .stage-container {
+      position: absolute;
+      top: 330px;
+      left: 0;
+      right: 0;
+      bottom: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+    }
+    .scene-card-horizontal {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 40px 60px;
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+    .horizontal-stage {
+      flex: 1;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      z-index: 5;
+    }
+
+    /* Template 1: Mobile Portrait */
+    .phone-mockup {
+      width: 780px;
+      height: 1510px;
+      border-radius: 54px;
+      border: 10px solid #1E293B;
+      box-shadow: 0 30px 90px -15px rgba(0, 0, 0, 0.85),
+                  0 0 0 1px rgba(255, 255, 255, 0.14),
+                  0 0 50px rgba(59, 130, 246, 0.12);
+      background: #000;
+      overflow: hidden;
+      position: relative;
+    }
+    .phone-speaker {
+      width: 140px;
+      height: 22px;
+      background: #0B0F19;
+      border-radius: 11px;
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .phone-screen {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      position: relative;
+      background: #000;
+    }
+
+    /* Template 2: Browser Window */
+    .browser-window {
+      width: 1540px;
+      height: 840px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #111827;
+      box-shadow: 0 35px 80px -15px rgba(0, 0, 0, 0.85), 0 0 50px rgba(59, 130, 246, 0.1);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .browser-titlebar {
+      height: 52px;
+      background: #1F2937;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 16px;
+    }
+    .browser-dots {
+      display: flex;
+      gap: 8px;
+    }
+    .dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+    }
+    .dot-close { background: #EF4444; }
+    .dot-minimize { background: #F59E0B; }
+    .dot-maximize { background: #10B981; }
+    .browser-address-bar {
+      flex: 1;
+      max-width: 500px;
+      height: 32px;
+      background: #111827;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      font-size: 14px;
+      color: #9CA3AF;
+      gap: 8px;
+    }
+    .browser-viewport {
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+      background: #000;
+    }
+
+    /* Template 3: Desktop Card */
+    .desktop-card {
+      width: 1600px;
+      height: 880px;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #000;
+      box-shadow: 0 30px 80px -12px rgba(0, 0, 0, 0.85);
+      overflow: hidden;
+      position: relative;
+    }
+    .desktop-viewport {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Template 4: Frameless */
+    .frameless-container {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Media & Tracks */
+    .app-img {
+      width: 100%;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+    .scroll-track {
+      position: relative;
+      width: 100%;
+    }
+
+    /* Declarative Sensitive Region Masks */
+    .claim-mask {
+      position: absolute;
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    /* Declarative Focus Highlights */
+    .visual-highlight {
+      position: absolute;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .highlight-halo {
+      box-shadow: 0 0 45px rgba(59, 130, 246, 0.45);
+    }
+    .highlight-glow {
+      box-shadow: 0 0 35px rgba(59, 130, 246, 0.35);
+    }
+
+    /* Entrance Animations */
+    .phone-entrance, .browser-entrance, .desktop-entrance {
+      animation: frame-enter 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    @keyframes frame-enter {
+      from { transform: translateY(40px) scale(0.96); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+
+    /* Intro & Outro Cards */
+    .scene-card-center {
+      align-items: center;
+      justify-content: center;
+    }
+    .intro-outro-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      height: 100%;
+      padding: 0 60px;
+      z-index: 10;
+    }
+    .hero-headline {
+      font-size: 64px;
+      font-weight: 900;
+      line-height: 1.1;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #FFFFFF 0%, #60A5FA 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-top: 20px;
+      animation: hero-text-in 1s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    .hero-subtext {
+      font-size: 28px;
+      color: #94A3B8;
+      margin-top: 16px;
+      animation: hero-text-in 1s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
+    }
+    .hero-emblem-wrap, .outro-emblem-wrap {
+      position: relative;
+      width: 140px;
+      height: 140px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 24px;
+    }
+    .hero-emblem-halo, .outro-emblem-halo {
+      position: absolute;
+      inset: -20px;
+      background: radial-gradient(circle, rgba(59, 130, 246, 0.45) 0%, transparent 70%);
+      border-radius: 50%;
+      filter: blur(15px);
+      animation: halo-breathe 3s ease-in-out infinite alternate;
+    }
+    @keyframes halo-breathe {
+      from { transform: scale(0.85); opacity: 0.6; }
+      to { transform: scale(1.15); opacity: 1; }
+    }
+    .hero-emblem-card, .outro-emblem-card {
+      width: 100px;
+      height: 100px;
+      border-radius: 28px;
+      background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%);
+      border: 2px solid rgba(59, 130, 246, 0.5);
+      box-shadow: 0 15px 35px -5px rgba(0, 0, 0, 0.6), 0 0 30px rgba(59, 130, 246, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+      animation: emblem-pop 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+    @keyframes emblem-pop {
+      from { transform: scale(0.6) rotate(-10deg); opacity: 0; }
+      to { transform: scale(1) rotate(0); opacity: 1; }
+    }
+    .hero-spark, .outro-spark {
+      font-size: 48px;
+      color: #60A5FA;
+      text-shadow: 0 0 20px rgba(96, 165, 250, 0.8);
+    }
+    .hero-features-row {
+      display: flex;
+      gap: 16px;
+      margin-top: 48px;
+      animation: hero-features-in 1s cubic-bezier(0.16, 1, 0.3, 1) 0.4s both;
+    }
+    .feature-tag {
+      padding: 10px 22px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 20px;
+      font-weight: 600;
+      color: #E2E8F0;
+      backdrop-filter: blur(10px);
+    }
+    .outro-pill {
+      margin-top: 36px;
+      padding: 16px 52px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%);
+      color: #FFFFFF;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      box-shadow: 0 12px 36px rgba(59, 130, 246, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      animation: hero-features-in 1s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both;
+    }
+    @keyframes hero-text-in {
+      from { transform: translateY(30px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    @keyframes hero-features-in {
+      from { transform: translateY(20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+${safeZone ? `
+    /* Platform Safe-Zone Responsive Layout (Phase 13.2) */
+    .has-safe-zone {
+      --safe-top: ${safeZone.top}px;
+      --safe-bottom: ${safeZone.bottom}px;
+      --safe-left: ${safeZone.left}px;
+      --safe-right: ${safeZone.right}px;
+      --safe-width: ${safeZone.safeWidth}px;
+      --safe-height: ${safeZone.safeHeight}px;
+      --safe-stage-height: ${Math.max(100, safeZone.safeHeight - 160)}px;
+      --safe-padding: ${safeZone.paddingCss};
+    }
+    .has-safe-zone.scene,
+    .has-safe-zone .scene-card-app {
+      padding: ${safeZone.paddingCss};
+      box-sizing: border-box;
+    }
+    .has-safe-zone .app-header-block {
+      top: ${safeZone.top}px;
+      left: ${safeZone.left}px;
+      right: ${safeZone.right}px;
+      height: 160px;
+      padding: 0 20px;
+    }
+    .has-safe-zone .scene-headline {
+      font-size: 44px;
+      line-height: 1.15;
+    }
+    .has-safe-zone .scene-subtext {
+      font-size: 20px;
+      line-height: 1.3;
+      margin-top: 6px;
+    }
+    .has-safe-zone .phone-stage,
+    .has-safe-zone .stage-container {
+      top: ${safeZone.top + 160}px;
+      left: ${safeZone.left}px;
+      right: ${safeZone.right}px;
+      bottom: ${safeZone.bottom}px;
+    }
+    .has-safe-zone .phone-mockup {
+      width: auto;
+      height: auto;
+      max-width: ${safeZone.safeWidth}px;
+      max-height: ${Math.max(100, safeZone.safeHeight - 160)}px;
+      aspect-ratio: 780 / 1510;
+      border-radius: 40px;
+      box-sizing: border-box;
+    }
+    .has-safe-zone .browser-window,
+    .has-safe-zone .desktop-card,
+    .has-safe-zone .frameless-container {
+      width: 100%;
+      height: auto;
+      max-width: ${safeZone.safeWidth}px;
+      max-height: ${Math.max(100, safeZone.safeHeight - 160)}px;
+    }
+    .has-safe-zone .intro-outro-box {
+      padding: ${safeZone.paddingCss};
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+    .has-safe-zone .hero-headline {
+      font-size: 52px;
+    }
+    .has-safe-zone .hero-subtext {
+      font-size: 22px;
+    }
+    .has-safe-zone .hero-features-row {
+      flex-wrap: wrap;
+      justify-content: center;
+      max-width: ${safeZone.safeWidth}px;
+    }
+    .has-safe-zone .ms-header {
+      top: ${safeZone.top}px;
+      left: ${safeZone.left}px;
+      right: ${safeZone.right}px;
+    }
+` : ""}
+
+    /* Kinetic Captions (Phase 13.4) */
+    .shorts-caption-container {
+      position: absolute;
+      left: 0;
+      right: 0;
+      z-index: 50;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 0 40px;
+    }
+    .has-safe-zone .shorts-caption-container {
+      left: var(--safe-left, 48px);
+      right: var(--safe-right, 130px);
+      max-width: var(--safe-width, 882px);
+      margin: 0 auto;
+    }
+    .caption-pos-bottom,
+    .caption-pos-lower_third {
+      bottom: 80px;
+    }
+    .has-safe-zone .caption-pos-bottom,
+    .has-safe-zone .caption-pos-lower_third {
+      bottom: calc(var(--safe-bottom, 360px) + 24px);
+    }
+    .caption-pos-center {
+      top: 50%;
+      transform: translateY(-50%);
+    }
+    .caption-pos-top {
+      top: 320px;
+    }
+    .has-safe-zone .caption-pos-top {
+      top: calc(var(--safe-top, 220px) + 160px);
+    }
+    .caption-segment {
+      position: absolute;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      width: 100%;
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1.25;
+      text-align: center;
+      letter-spacing: -0.01em;
+      filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.9));
+    }
+    .caption-word {
+      display: inline-block;
+      transition: transform 0.1s ease-out;
+      border-radius: 6px;
+    }
+    .caption-style-subtle_clean .caption-segment {
+      font-size: 34px;
+      font-weight: 700;
+      background: rgba(15, 23, 42, 0.75);
+      padding: 10px 24px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      backdrop-filter: blur(12px);
+    }
+    .caption-style-karaoke_glow .caption-segment {
+      font-size: 46px;
+      font-weight: 900;
+    }
+    .caption-style-kinetic_pop .caption-segment {
+      font-size: 48px;
+      font-weight: 900;
+      text-transform: uppercase;
+    }
+
+    /* Dynamic Generated Keyframes */
+${dynamicKeyframes.join("\n")}
+  </style>
+</head>
+<body>
+  <div id="root"${safeZone ? ' class="has-safe-zone"' : ""} data-composition-id="main" data-no-timeline data-start="0" data-duration="${totalDuration}" data-width="${width}" data-height="${height}">
+${audioElements.length > 0 ? "    " + audioElements.join("\n    ") + "\n" : ""}${sceneHtmls.join("\n")}
+  </div>
+</body>
+</html>
+`;
+}
+
+
+
+
+
