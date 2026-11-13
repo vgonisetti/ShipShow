@@ -93,8 +93,26 @@
         },
         "approval_signature": {
           "type": "string",
+          "pattern": "^[0-9a-f]{64}([0-9a-f]{64})?$",
+          "description": "Cryptographic authorization seal of canonical storyboard content (64-hex HMAC-SHA256 for v1-hmac or 128-hex Ed25519 for v2-ed25519)."
+        },
+        "seal_version": {
+          "type": "string",
+          "enum": ["v1-hmac", "v2-ed25519"],
+          "description": "Cryptographic seal version (v1-hmac or v2-ed25519)."
+        },
+        "reviewer": {
+          "type": "string",
+          "description": "Reviewer identity bound to the approval signature."
+        },
+        "key_fingerprint": {
+          "type": "string",
           "pattern": "^[0-9a-f]{64}$",
-          "description": "Cryptographic HMAC-SHA256 authorization seal of canonical storyboard content generated with a private local signing key during approval."
+          "description": "SHA-256 fingerprint of the reviewer public key."
+        },
+        "public_key": {
+          "type": "string",
+          "description": "SPKI PEM encoded public key of the reviewer."
         },
         "reviewed_at": {
           "type": "string",

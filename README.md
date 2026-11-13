@@ -77,6 +77,7 @@ ShipShow exposes all core capabilities through `node bin/shipshow.mjs <command>`
 | `plan` | Generate a structured, evidence-grounded storyboard |
 | `map-release` | Analyze repository architecture and propose candidate diagrams |
 | `approve` | Validate and cryptographically sign a reviewable storyboard for rendering |
+| `reseal` | Re-seal an approved storyboard with an asymmetric Ed25519 signature |
 | `rotate-key` | Rotate local approval signing key with timestamped backup |
 | `voiceover` | Synthesize neural voiceover audio cues from storyboard |
 | `render` | Stage composition and render MP4 marketing video |
@@ -125,9 +126,16 @@ node bin/shipshow.mjs map-release \
 ### 4. Review & Cryptographic Approval Gate
 Inspect `/tmp/storyboard.json`. Review factual claims and ensure candidate features have sufficient genuine evidence. Once validated:
 ```bash
+# Local approval seal (defaults to local reviewer key)
 node bin/shipshow.mjs approve /tmp/storyboard.json
+
+# Or sign with asymmetric Ed25519 and explicit reviewer identity:
+node bin/shipshow.mjs approve /tmp/storyboard.json --reviewer "alice@example.com"
+
+# Re-seal an existing legacy storyboard to Ed25519:
+node bin/shipshow.mjs reseal /tmp/storyboard.json --reviewer "alice@example.com"
 ```
-*(Note: `approve` will reject with exit code 3 if any feature scene lacks genuine evidence or contains unresolved blockers. Upon success, an HMAC-SHA256 signature is calculated and appended to the storyboard).*
+*(Note: `approve` and `reseal` will reject with exit code 3 if any feature scene lacks genuine evidence or contains unresolved blockers. The resulting Ed25519 signature binds content, timestamp, reviewer identity, and public key fingerprint).*
 
 ### 5. Synthesize Voiceover (Optional)
 Synthesize voiceover cues directly from each scene's `creative_proposal.voiceover_suggestion`:
@@ -213,7 +221,7 @@ Run the full regression test suite across all modules:
 ```bash
 npm test
 ```
-All **334 tests** across 24 suites pass cleanly without external network calls.
+All **342 tests** across 24 suites pass cleanly without external network calls.
 
 ---
 

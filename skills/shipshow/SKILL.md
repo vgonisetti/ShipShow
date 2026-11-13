@@ -47,10 +47,11 @@ Available subcommands:
 - `analyze`: Analyze Git repository commits between refs and identify candidate features.
 - `ingest`: Catalogue and verify genuine product screenshots and screen recordings.
 - `plan`: Generate a reviewable storyboard combining release analysis and evidence (`--timing-policy warn|expand|strict`).
-- `approve`: Validate and mark a reviewable storyboard as approved for rendering.
+- `approve`: Validate and mark a reviewable storyboard as approved for rendering (`--reviewer <id>`).
+- `reseal`: Re-seal an approved storyboard with an asymmetric Ed25519 cryptographic seal (`--reviewer <id>`).
 - `rotate-key`: Rotate local approval signing key and backup existing key.
 - `voiceover`: Generate neural (Kokoro) or SAPI narration audio from approved storyboard (`--timing-policy warn|strict`).
-- `render`: Stage composition and render MP4 marketing video with Hyperframes (`--timing-policy warn|strict`).
+- `render`: Stage composition and render MP4 marketing video with Hyperframes (`--timing-policy warn|strict`, `--authorized-keys <file>`, `--require-reviewer <id>`).
 - `map-release`: Analyze repository architecture, extract components/flows, and propose candidate motion diagram scenes.
 
 ---

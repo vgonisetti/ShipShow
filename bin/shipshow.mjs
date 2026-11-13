@@ -23,7 +23,14 @@ import { main as runPlan } from "../scripts/storyboard/plan.mjs";
 import { main as runVoiceover } from "../scripts/render/narration.mjs";
 import { main as runRender } from "../scripts/render/adapter.mjs";
 import { main as runMapRelease } from "../scripts/repo/map-release.mjs";
-import { computeApprovalSignature, deriveApprovalBlockers, rotateSigningKey } from "../scripts/common/utils.mjs";
+import {
+  computeApprovalSignature,
+  deriveApprovalBlockers,
+  resolveReviewerId,
+  resolveSigningKeyPair,
+  rotateSigningKey,
+  verifyApprovalSignature,
+} from "../scripts/common/utils.mjs";
 
 export const VERSION = "0.1.0";
 
@@ -33,6 +40,7 @@ export const COMMANDS = Object.freeze({
   INGEST: "ingest",
   PLAN: "plan",
   APPROVE: "approve",
+  RESEAL: "reseal",
   ROTATE_KEY: "rotate-key",
   VOICEOVER: "voiceover",
   RENDER: "render",
@@ -51,6 +59,7 @@ Core Commands:
   ingest       Catalogue and verify genuine product evidence files
   plan         Generate a structured, evidence-grounded storyboard (--timing-policy warn|expand|strict)
   approve      Approve a clean storyboard for rendering
+  reseal       Re-seal an approved storyboard with asymmetric Ed25519 signature
   rotate-key   Rotate local approval signing key and backup existing key
   voiceover    Generate neural or SAPI narration audio from storyboard (--timing-policy warn|strict)
   render       Stage composition and render MP4 marketing video (--timing-policy warn|strict)
@@ -134,11 +143,38 @@ export function routeCommand(argv = process.argv.slice(2)) {
     case COMMANDS.APPROVE: {
       // Convenience wrapper: "shipshow approve <storyboard.json>"
       // Invokes plan.mjs with --approve
-      if (subArgs.length === 0 || subArgs.includes("--help")) {
-        process.stdout.write(`Usage: shipshow approve <storyboard.json> [options]\n\nOptions:\n  --allow-out-in-repo  Permit updating storyboard in working tree.\n`);
-        return subArgs.includes("--help") ? 0 : 2;
+      if (subArgs.length === 0 || subArgs.includes("--help") || subArgs.includes("-h")) {
+        process.stdout.write(`Usage: shipshow approve <storyboard.json> [options]
+
+Options:
+  --reviewer <id>      Reviewer identity (e.g. name or email) for Ed25519 signing
+  --key-dir <dir>      Directory containing signing keys (default: ~/.shipshow)
+  --allow-out-in-repo  Permit updating storyboard in working tree.
+  --help, -h           Show this help message.
+`);
+        return subArgs.includes("--help") || subArgs.includes("-h") ? 0 : 2;
       }
-      const storyboardFile = subArgs.find((a) => !a.startsWith("--"));
+      let reviewer = null;
+      let keyDir = null;
+      let allowOutInRepo = false;
+      const positional = [];
+      for (let i = 0; i < subArgs.length; i++) {
+        const arg = subArgs[i];
+        if (arg === "--allow-out-in-repo") {
+          allowOutInRepo = true;
+        } else if (arg === "--reviewer" && subArgs[i + 1]) {
+          reviewer = subArgs[++i];
+        } else if (arg.startsWith("--reviewer=")) {
+          reviewer = arg.slice(11);
+        } else if (arg === "--key-dir" && subArgs[i + 1]) {
+          keyDir = subArgs[++i];
+        } else if (arg.startsWith("--key-dir=")) {
+          keyDir = arg.slice(10);
+        } else if (!arg.startsWith("--")) {
+          positional.push(arg);
+        }
+      }
+      const storyboardFile = positional[0];
       if (!storyboardFile) {
         process.stderr.write(`Error: Missing path to storyboard.json\n`);
         return 2;
@@ -172,7 +208,6 @@ export function routeCommand(argv = process.argv.slice(2)) {
           return 3;
         }
 
-        const allowOutInRepo = subArgs.includes("--allow-out-in-repo");
         if (!allowOutInRepo) {
           const cwd = process.cwd();
           const rel = path.relative(cwd, path.resolve(storyboardFile));
@@ -190,7 +225,21 @@ export function routeCommand(argv = process.argv.slice(2)) {
         for (const sc of sb.scenes) {
           sc.scene_review_status = "approved";
         }
-        sb.review_summary.approval_signature = computeApprovalSignature(sb);
+        if (reviewer) {
+          const keyPair = resolveSigningKeyPair({ keyDir, autoGenerate: true });
+          const reviewerId = resolveReviewerId({ reviewer });
+          sb.review_summary.seal_version = "v2-ed25519";
+          sb.review_summary.reviewer = reviewerId;
+          sb.review_summary.key_fingerprint = keyPair.fingerprint;
+          sb.review_summary.public_key = keyPair.publicKeyPem;
+          sb.review_summary.approval_signature = computeApprovalSignature(sb, {
+            sealVersion: "v2-ed25519",
+            keyDir,
+            reviewer: reviewerId,
+          });
+        } else {
+          sb.review_summary.approval_signature = computeApprovalSignature(sb, { keyDir });
+        }
 
         writeFileSync(storyboardFile, JSON.stringify(sb, null, 2) + "\n", "utf8");
         process.stdout.write(`✔ Storyboard successfully approved for rendering: "${storyboardFile}"\n`);
@@ -213,6 +262,123 @@ export function routeCommand(argv = process.argv.slice(2)) {
       ];
 
       return runPlan(planArgs);
+    }
+
+    case COMMANDS.RESEAL: {
+      if (subArgs.length === 0 || subArgs.includes("--help") || subArgs.includes("-h")) {
+        process.stdout.write(`Usage: shipshow reseal <storyboard.json> [options]
+
+Re-seal an existing approved storyboard with an asymmetric Ed25519 signature.
+
+Options:
+  --reviewer <id>      Reviewer identity (e.g. name or email)
+  --key-dir <dir>      Directory containing signing keys (default: ~/.shipshow)
+  --allow-out-in-repo  Permit updating storyboard inside working tree
+  --help, -h           Show this help message
+`);
+        return subArgs.includes("--help") || subArgs.includes("-h") ? 0 : 2;
+      }
+      let reviewer = null;
+      let keyDir = null;
+      let allowOutInRepo = false;
+      const positional = [];
+      for (let i = 0; i < subArgs.length; i++) {
+        const arg = subArgs[i];
+        if (arg === "--allow-out-in-repo") {
+          allowOutInRepo = true;
+        } else if (arg === "--reviewer" && subArgs[i + 1]) {
+          reviewer = subArgs[++i];
+        } else if (arg.startsWith("--reviewer=")) {
+          reviewer = arg.slice(11);
+        } else if (arg === "--key-dir" && subArgs[i + 1]) {
+          keyDir = subArgs[++i];
+        } else if (arg.startsWith("--key-dir=")) {
+          keyDir = arg.slice(10);
+        } else if (!arg.startsWith("--")) {
+          positional.push(arg);
+        }
+      }
+      const storyboardFile = positional[0];
+      if (!storyboardFile) {
+        process.stderr.write(`Error: Missing path to storyboard.json\n`);
+        return 2;
+      }
+      if (!existsSync(storyboardFile)) {
+        process.stderr.write(`Error: Storyboard file not found: "${storyboardFile}"\n`);
+        return 3;
+      }
+
+      let sb;
+      try {
+        sb = JSON.parse(readFileSync(storyboardFile, "utf8"));
+      } catch (e) {
+        process.stderr.write(`Error: Failed to parse storyboard JSON: ${e.message}\n`);
+        return 3;
+      }
+
+      if (!sb.review_summary || sb.review_summary.status !== "approved") {
+        process.stderr.write(`Error (NOT_APPROVED): Only approved storyboards can be re-sealed.\n`);
+        return 3;
+      }
+
+      try {
+        if (!verifyApprovalSignature(sb, { keyDir })) {
+          process.stderr.write(`Error (TAMPERED_APPROVAL): Current storyboard approval seal is invalid or tampered.\n`);
+          return 3;
+        }
+      } catch (err) {
+        process.stderr.write(`Error (${err.code || "SEAL_VERIFICATION_FAILED"}): ${err.message}\n`);
+        return 3;
+      }
+
+      const baseDir = path.dirname(path.resolve(storyboardFile));
+      const derivedBlockers = deriveApprovalBlockers(sb, { baseDir });
+      const explicitBlockers = (sb.review_summary?.approval_blockers || []).filter(
+        (b) => !b.toLowerCase().includes("require human review")
+      );
+      const allBlockers = [...new Set([...derivedBlockers, ...explicitBlockers])];
+      if (allBlockers.length > 0) {
+        const summaryList = allBlockers.map((b) => `- ${b.message || b}`).join("\n");
+        process.stderr.write(`Error (APPROVAL_BLOCKED): Cannot re-seal storyboard with unresolved blockers:\n${summaryList}\n`);
+        return 3;
+      }
+
+      if (!allowOutInRepo) {
+        const cwd = process.cwd();
+        const rel = path.relative(cwd, path.resolve(storyboardFile));
+        if (!rel.startsWith("..") && !path.isAbsolute(rel)) {
+          process.stderr.write(`Error (SAFETY_VIOLATION): Refusing to modify file inside working tree: "${storyboardFile}". Use --allow-out-in-repo to override.\n`);
+          return 2;
+        }
+      }
+
+      let keyPair;
+      try {
+        keyPair = resolveSigningKeyPair({ keyDir, autoGenerate: true });
+      } catch (err) {
+        process.stderr.write(`Error (${err.code || "KEY_RESOLUTION_FAILED"}): ${err.message}\n`);
+        return 3;
+      }
+
+      const reviewerId = resolveReviewerId({ reviewer });
+
+      sb.review_summary = sb.review_summary || {};
+      sb.review_summary.seal_version = "v2-ed25519";
+      sb.review_summary.reviewer = reviewerId;
+      sb.review_summary.key_fingerprint = keyPair.fingerprint;
+      sb.review_summary.public_key = keyPair.publicKeyPem;
+      sb.review_summary.reviewed_at = new Date().toISOString();
+      sb.review_summary.approval_signature = computeApprovalSignature(sb, {
+        sealVersion: "v2-ed25519",
+        keyDir,
+        reviewer: reviewerId,
+      });
+
+      writeFileSync(storyboardFile, JSON.stringify(sb, null, 2) + "\n", "utf8");
+      process.stdout.write(`✔ Storyboard successfully re-sealed with Ed25519: "${storyboardFile}"\n`);
+      process.stdout.write(`  Reviewer: ${reviewerId}\n`);
+      process.stdout.write(`  Key Fingerprint: ${keyPair.fingerprint}\n`);
+      return 0;
     }
 
     case COMMANDS.ROTATE_KEY: {
