@@ -76,6 +76,7 @@ ShipShow exposes all core capabilities through `node bin/shipshow.mjs <command>`
 | `ingest` | Catalogue and hash genuine evidence screenshots/recordings |
 | `plan` | Generate a structured, evidence-grounded storyboard |
 | `map-release` | Analyze repository architecture and propose candidate diagrams |
+| `review` | Visual review web dashboard to inspect scenes, evidence, and sign storyboards |
 | `approve` | Validate and cryptographically sign a reviewable storyboard for rendering |
 | `reseal` | Re-seal an approved storyboard with an asymmetric Ed25519 signature |
 | `rotate-key` | Rotate local approval signing key with timestamped backup |
@@ -124,9 +125,12 @@ node bin/shipshow.mjs map-release \
 ```
 
 ### 4. Review & Cryptographic Approval Gate
-Inspect `/tmp/storyboard.json`. Review factual claims and ensure candidate features have sufficient genuine evidence. Once validated:
+Review factual claims and ensure candidate features have sufficient genuine evidence. You can review visually via the local dashboard or approve via the CLI:
 ```bash
-# Local approval seal (defaults to local reviewer key)
+# Launch interactive visual review dashboard in your browser:
+node bin/shipshow.mjs review /tmp/storyboard.json --open
+
+# Or approve directly via CLI (defaults to local reviewer key):
 node bin/shipshow.mjs approve /tmp/storyboard.json
 
 # Or sign with asymmetric Ed25519 and explicit reviewer identity:
@@ -221,7 +225,7 @@ Run the full regression test suite across all modules:
 ```bash
 npm test
 ```
-All **342 tests** across 24 suites pass cleanly without external network calls.
+All **347 tests** across 24 suites pass cleanly without external network calls.
 
 ---
 

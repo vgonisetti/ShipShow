@@ -23,6 +23,7 @@ import { main as runPlan } from "../scripts/storyboard/plan.mjs";
 import { main as runVoiceover } from "../scripts/render/narration.mjs";
 import { main as runRender } from "../scripts/render/adapter.mjs";
 import { main as runMapRelease } from "../scripts/repo/map-release.mjs";
+import { main as runReview } from "../scripts/review/server.mjs";
 import {
   computeApprovalSignature,
   deriveApprovalBlockers,
@@ -40,6 +41,7 @@ export const COMMANDS = Object.freeze({
   INGEST: "ingest",
   PLAN: "plan",
   APPROVE: "approve",
+  REVIEW: "review",
   RESEAL: "reseal",
   ROTATE_KEY: "rotate-key",
   VOICEOVER: "voiceover",
@@ -59,6 +61,7 @@ Core Commands:
   ingest       Catalogue and verify genuine product evidence files
   plan         Generate a structured, evidence-grounded storyboard (--timing-policy warn|expand|strict)
   approve      Approve a clean storyboard for rendering
+  review       Launch local visual review UI to inspect and approve storyboard
   reseal       Re-seal an approved storyboard with asymmetric Ed25519 signature
   rotate-key   Rotate local approval signing key and backup existing key
   voiceover    Generate neural or SAPI narration audio from storyboard (--timing-policy warn|strict)
@@ -264,6 +267,9 @@ Options:
       return runPlan(planArgs);
     }
 
+    case COMMANDS.REVIEW:
+      return runReview(subArgs);
+
     case COMMANDS.RESEAL: {
       if (subArgs.length === 0 || subArgs.includes("--help") || subArgs.includes("-h")) {
         process.stdout.write(`Usage: shipshow reseal <storyboard.json> [options]
@@ -443,6 +449,12 @@ export function main(argv = process.argv.slice(2)) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  const exitCode = main();
-  process.exit(exitCode);
+  Promise.resolve(main())
+    .then((exitCode) => {
+      process.exit(typeof exitCode === "number" ? exitCode : 0);
+    })
+    .catch((err) => {
+      process.stderr.write(`Error: ${err.stack || err.message}\n`);
+      process.exit(1);
+    });
 }

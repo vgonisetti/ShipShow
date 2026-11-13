@@ -47,6 +47,7 @@ Available subcommands:
 - `analyze`: Analyze Git repository commits between refs and identify candidate features.
 - `ingest`: Catalogue and verify genuine product screenshots and screen recordings.
 - `plan`: Generate a reviewable storyboard combining release analysis and evidence (`--timing-policy warn|expand|strict`).
+- `review`: Launch local visual review UI to inspect scenes, evidence, claims, and cryptographically approve (`--reviewer <id>`, `--open`).
 - `approve`: Validate and mark a reviewable storyboard as approved for rendering (`--reviewer <id>`).
 - `reseal`: Re-seal an approved storyboard with an asymmetric Ed25519 cryptographic seal (`--reviewer <id>`).
 - `rotate-key`: Rotate local approval signing key and backup existing key.
