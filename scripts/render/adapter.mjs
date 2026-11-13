@@ -123,6 +123,10 @@ Options:
   --tts-engine <auto|kokoro|sapi> TTS engine preference (default: auto).
   --skip-render                 Stage composition and run validation without rendering video.
   --quality <draft|high>        Rendering quality (default: draft).
+  --cache-dir <dir>             Directory for render caching (default: ~/.shipshow/cache).
+  --no-cache                    Disable render caching.
+  --export-gif                  Export animated GIF (shipshow.gif).
+  --export-webm                 Export WebM video (shipshow.webm).
   --authorized-keys <path>      Path to authorized_keys file (enforces Ed25519 & authorized reviewers).
   --require-reviewer <id>       Require specific reviewer identity (enforces Ed25519).
   --allow-out-in-repo           Permit output-dir inside the current working tree.
@@ -145,6 +149,7 @@ const VALUE_OPTIONS = new Set([
   "timing-policy",
   "authorized-keys",
   "require-reviewer",
+  "cache-dir",
 ]);
 const FLAG_OPTIONS = new Set([
   "skip-render",
@@ -153,6 +158,9 @@ const FLAG_OPTIONS = new Set([
   "help",
   "no-audio",
   "force-voiceover",
+  "no-cache",
+  "export-gif",
+  "export-webm",
 ]);
 
 
@@ -337,6 +345,10 @@ export function main(argv = process.argv.slice(2)) {
     quality,
     durationExpected,
     storyboard,
+    cacheDir: args["cache-dir"] || null,
+    useCache: !args["no-cache"],
+    exportGif: !!args["export-gif"],
+    exportWebm: !!args["export-webm"],
   });
 
   process.stdout.write(`Render complete: "${renderResult.videoOutput}" (${renderResult.sizeBytes} bytes).\n`);

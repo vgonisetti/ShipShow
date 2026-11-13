@@ -8,6 +8,7 @@ import {
   generateHyperframesIndexHtml,
 } from "../../scripts/render/adapter.mjs";
 import { computeApprovalSignature } from "../../scripts/common/utils.mjs";
+import { computeCompositionHash, renderAndValidateVideo } from "../../scripts/render/video.mjs";
 import { runRenderAdapterCli } from "../helpers/cli.mjs";
 import { makeTempDir } from "../helpers/git-fixture.mjs";
 
@@ -870,6 +871,111 @@ test("Phase 13.4: generateHyperframesIndexHtml omits caption container when capt
   assert.doesNotMatch(html, /<div class="shorts-caption-container/);
   assert.doesNotMatch(html, /@keyframes seg-scene-1/);
   assert.doesNotMatch(html, /@keyframes word-scene-1/);
+});
+
+test("Render Caching: computeCompositionHash detects changes in index.html and assets", () => {
+  const tempDir = makeTempDir();
+  try {
+    const compDir = path.join(tempDir, "comp");
+    const assetsDir = path.join(compDir, "assets");
+    mkdirSync(assetsDir, { recursive: true });
+
+    writeFileSync(path.join(compDir, "index.html"), "<html>1</html>");
+    writeFileSync(path.join(assetsDir, "pic.png"), Buffer.from("data1"));
+
+    const hash1 = computeCompositionHash(compDir);
+    assert.equal(typeof hash1, "string");
+    assert.equal(hash1.length, 64);
+
+    // Identical files produce identical hash
+    const hash1b = computeCompositionHash(compDir);
+    assert.equal(hash1, hash1b);
+
+    // Modifying asset changes hash
+    writeFileSync(path.join(assetsDir, "pic.png"), Buffer.from("data2"));
+    const hash2 = computeCompositionHash(compDir);
+    assert.notEqual(hash1, hash2);
+
+    // Modifying index.html changes hash
+    writeFileSync(path.join(compDir, "index.html"), "<html>2</html>");
+    const hash3 = computeCompositionHash(compDir);
+    assert.notEqual(hash2, hash3);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("Render Caching & Media Export: renderAndValidateVideo reuses cache and exports GIF/WebM", () => {
+  const tempDir = makeTempDir();
+  try {
+    const compDir = path.join(tempDir, "comp");
+    const outDir = path.join(tempDir, "out");
+    const cacheDir = path.join(tempDir, "cache");
+    mkdirSync(compDir, { recursive: true });
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(path.join(compDir, "index.html"), "<html><body>Ready</body></html>");
+
+    let hyperframesCallCount = 0;
+    const mockRunner = (args, opts) => {
+      hyperframesCallCount++;
+      const target = args[args.indexOf("--output") + 1];
+      writeFileSync(target, Buffer.from("DUMMY_MP4_VIDEO_BYTES_FOR_TEST"));
+      return { status: 0, stdout: "Mock render complete" };
+    };
+
+    let ffmpegCallCount = 0;
+    const mockFfmpegRunner = (args) => {
+      ffmpegCallCount++;
+      const target = args[args.length - 1];
+      writeFileSync(target, Buffer.from("MOCK_EXPORTED_DATA"));
+      return { status: 0, stdout: "Mock ffmpeg complete" };
+    };
+
+    // First render: cache miss, invokes hyperframes
+    const res1 = renderAndValidateVideo({
+      compDir,
+      outputDir: outDir,
+      quality: "draft",
+      durationExpected: 5,
+      runner: mockRunner,
+      ffmpegRunner: mockFfmpegRunner,
+      cacheDir,
+      useCache: true,
+      exportGif: true,
+      exportWebm: true,
+    });
+
+    assert.equal(hyperframesCallCount, 1);
+    assert.equal(res1.cacheHit, false);
+    assert.ok(existsSync(res1.videoOutput));
+    assert.ok(existsSync(path.join(outDir, "shipshow.gif")));
+    assert.ok(existsSync(path.join(outDir, "shipshow.webm")));
+
+    // Clean output directory but keep cache
+    rmSync(path.join(outDir, "shipshow.mp4"));
+    rmSync(path.join(outDir, "shipshow.gif"));
+    rmSync(path.join(outDir, "shipshow.webm"));
+
+    // Second render with same composition: cache hit, skips hyperframes runner
+    const res2 = renderAndValidateVideo({
+      compDir,
+      outputDir: outDir,
+      quality: "draft",
+      durationExpected: 5,
+      runner: mockRunner,
+      ffmpegRunner: mockFfmpegRunner,
+      cacheDir,
+      useCache: true,
+      exportGif: true,
+    });
+
+    assert.equal(hyperframesCallCount, 1); // Not incremented!
+    assert.equal(res2.cacheHit, true);
+    assert.ok(existsSync(res2.videoOutput));
+    assert.ok(existsSync(path.join(outDir, "shipshow.gif")));
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 });
 
 

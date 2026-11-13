@@ -39,6 +39,7 @@
     "voiceover": "node bin/shipshow.mjs voiceover",
     "render": "node scripts/render/adapter.mjs",
     "map-release": "node scripts/repo/map-release.mjs",
+    "lint": "node scripts/ci/check-code-quality.mjs",
     "verify-test-count": "node scripts/ci/sync-test-count.mjs --verify",
     "update-test-count": "node scripts/ci/sync-test-count.mjs --update"
   },

@@ -72,6 +72,9 @@ jobs:
         env:
           SHIPSHOW_KEY_DIR: ${{ runner.temp }}/shipshow-ci-keys
 
+      - name: Code Quality & Safety Lint
+        run: npm run lint
+
       - name: Run Test Suite
         run: npm test | tee test-runner.log
         shell: bash
