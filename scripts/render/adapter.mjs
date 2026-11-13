@@ -123,6 +123,8 @@ Options:
   --tts-engine <auto|kokoro|sapi> TTS engine preference (default: auto).
   --skip-render                 Stage composition and run validation without rendering video.
   --quality <draft|high>        Rendering quality (default: draft).
+  --authorized-keys <path>      Path to authorized_keys file (enforces Ed25519 & authorized reviewers).
+  --require-reviewer <id>       Require specific reviewer identity (enforces Ed25519).
   --allow-out-in-repo           Permit output-dir inside the current working tree.
   --force-overwrite             Permit writing to an existing empty or safe output directory.
   --help                        Show this help message.
@@ -141,6 +143,8 @@ const VALUE_OPTIONS = new Set([
   "tts-engine",
   "speed",
   "timing-policy",
+  "authorized-keys",
+  "require-reviewer",
 ]);
 const FLAG_OPTIONS = new Set([
   "skip-render",
@@ -255,6 +259,8 @@ export function main(argv = process.argv.slice(2)) {
   const storyboard = loadJson(storyboardPath, "Storyboard");
   const evidenceManifest = loadJson(manifestPath, "Evidence manifest");
   const explicitEvidenceDir = args["evidence-dir"] ? path.resolve(args["evidence-dir"]) : null;
+  const authorizedKeysPath = args["authorized-keys"] ? path.resolve(args["authorized-keys"]) : null;
+  const requireReviewer = args["require-reviewer"] || null;
 
   const { verifiedEvidenceMap } = validateReadinessGate({
     storyboard,
@@ -262,6 +268,8 @@ export function main(argv = process.argv.slice(2)) {
     storyboardPath,
     manifestPath,
     explicitEvidenceDir,
+    authorizedKeysPath,
+    requireReviewer,
   });
 
 

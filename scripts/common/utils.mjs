@@ -779,14 +779,66 @@ export function computeApprovalSignature(storyboard, options = {}) {
 }
 
 /**
+ * Parses an authorized keys file containing allowed reviewer public keys or fingerprints.
+ * Format: `<fingerprint-or-base64-or-spki> [reviewer-label]`
+ * Blank lines and `#` comments are ignored.
+ *
+ * @param {string} filePath - Path to authorized_keys file.
+ * @returns {Map<string, { fingerprint: string, reviewer: string, publicKeyPem: string|null }>} Map of fingerprint -> reviewer info.
+ */
+export function loadAuthorizedKeys(filePath) {
+  if (!filePath || !existsSync(filePath)) {
+    throw createGateError("AUTHORIZED_KEYS_NOT_FOUND", `Authorized keys file not found: "${filePath}".`);
+  }
+  const content = readFileSync(filePath, "utf8");
+  const entries = new Map();
+
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith("#")) continue;
+
+    const parts = line.split(/\s+/);
+    const keyPart = parts[0];
+    const reviewerLabel = parts.slice(1).join(" ") || "authorized-reviewer";
+
+    if (/^[0-9a-f]{64}$/i.test(keyPart)) {
+      // 64-hex fingerprint
+      const fp = keyPart.toLowerCase();
+      entries.set(fp, { fingerprint: fp, reviewer: reviewerLabel, publicKeyPem: null });
+    } else {
+      // Base64 or PEM
+      try {
+        const pubKeyObj = createPublicKey(keyPart);
+        const fp = computePublicKeyFingerprint(pubKeyObj);
+        entries.set(fp, {
+          fingerprint: fp,
+          reviewer: reviewerLabel,
+          publicKeyPem: pubKeyObj.export({ type: "spki", format: "pem" }),
+        });
+      } catch (err) {
+        throw createGateError("CORRUPT_AUTHORIZED_KEYS", `Invalid key entry on line ${i + 1} of "${filePath}": ${err.message}`);
+      }
+    }
+  }
+
+  return entries;
+}
+
+/**
  * Verifies that an approved storyboard carries a valid cryptographic authorization seal
  * signed by an authorized key and has not been tampered with post-approval.
  * Supports both v2-ed25519 and v1-hmac seals.
+ *
+ * Enforces strict downgrade prevention:
+ * When options.authorizedKeys or options.requireReviewer is set, v1-hmac storyboards are rejected outright.
  *
  * @param {object} storyboard - Approved storyboard object.
  * @param {object} [options]
  * @param {string} [options.key] - Explicit HMAC key.
  * @param {KeyObject|string} [options.publicKey] - Explicit public key for v2-ed25519.
+ * @param {string|Map} [options.authorizedKeys] - Path to authorized_keys file or parsed map.
+ * @param {string} [options.requireReviewer] - Required reviewer identifier.
  * @returns {boolean} True if signature is valid and authentic, false otherwise.
  */
 export function verifyApprovalSignature(storyboard, options = {}) {
@@ -796,6 +848,26 @@ export function verifyApprovalSignature(storyboard, options = {}) {
   }
 
   const sealVersion = storyboard?.review_summary?.seal_version || (recorded.length === 128 ? "v2-ed25519" : "v1-hmac");
+
+  let authorizedKeysMap = null;
+  if (options.authorizedKeys) {
+    authorizedKeysMap = typeof options.authorizedKeys === "string"
+      ? loadAuthorizedKeys(options.authorizedKeys)
+      : options.authorizedKeys;
+  }
+
+  const requireReviewer = options.requireReviewer;
+
+  // STRICT DOWNGRADE PREVENTION:
+  // If team authorization options are active, reject v1-hmac outright
+  if (authorizedKeysMap || requireReviewer) {
+    if (sealVersion !== "v2-ed25519") {
+      throw createGateError(
+        "DOWNGRADE_ATTACK_REJECTED",
+        `Legacy v1-hmac approval seals are rejected when --authorized-keys or --require-reviewer is active. Re-seal with Ed25519 using 'shipshow reseal'.`
+      );
+    }
+  }
 
   if (sealVersion === "v2-ed25519") {
     if (recorded.length !== 128 || !/^[0-9a-f]{128}$/i.test(recorded)) {
@@ -822,10 +894,25 @@ export function verifyApprovalSignature(storyboard, options = {}) {
       return false;
     }
 
-    // Verify key fingerprint binding if present
+    // Verify key fingerprint binding
     const fingerprint = computePublicKeyFingerprint(pubKeyObj);
     if (storyboard.review_summary?.key_fingerprint && storyboard.review_summary.key_fingerprint !== fingerprint) {
       return false;
+    }
+
+    // If authorizedKeys is specified, verify fingerprint is authorized
+    if (authorizedKeysMap) {
+      const authorizedEntry = authorizedKeysMap.get(fingerprint);
+      if (!authorizedEntry) {
+        return false; // Key fingerprint not authorized
+      }
+      if (requireReviewer && authorizedEntry.reviewer !== requireReviewer) {
+        return false; // Reviewer mapped in authorized-keys does not match required reviewer
+      }
+    } else if (requireReviewer) {
+      if (storyboard.review_summary?.reviewer !== requireReviewer) {
+        return false;
+      }
     }
 
     const payload = {

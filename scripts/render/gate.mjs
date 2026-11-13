@@ -77,7 +77,15 @@ export function loadJson(filePath, label) {
 /**
  * Gate A: Readiness & Integrity Validation
  */
-export function validateReadinessGate({ storyboard, evidenceManifest, storyboardPath, manifestPath, explicitEvidenceDir = null }) {
+export function validateReadinessGate({
+  storyboard,
+  evidenceManifest,
+  storyboardPath,
+  manifestPath,
+  explicitEvidenceDir = null,
+  authorizedKeysPath = null,
+  requireReviewer = null,
+}) {
   // 1. Authoritative Schema validation
   if (!storyboard || typeof storyboard !== "object") {
     throw gateError("INVALID_STORYBOARD", "Storyboard must be a valid JSON object.");
@@ -113,8 +121,16 @@ export function validateReadinessGate({ storyboard, evidenceManifest, storyboard
     if (!review.approval_signature || typeof review.approval_signature !== "string") {
       throw gateError("MISSING_APPROVAL_SIGNATURE", "Storyboard is marked approved but lacks an authoritative approval_signature seal.");
     }
-    if (!verifyApprovalSignature(storyboard)) {
-      throw gateError("TAMPERED_APPROVAL", "Storyboard content was modified post-approval or approval signature is invalid.");
+    try {
+      if (!verifyApprovalSignature(storyboard, { authorizedKeys: authorizedKeysPath, requireReviewer })) {
+        throw gateError("TAMPERED_APPROVAL", "Storyboard content was modified post-approval or approval signature is invalid.");
+      }
+    } catch (err) {
+      if (err instanceof AdapterError) throw err;
+      if (err.code === "DOWNGRADE_ATTACK_REJECTED" || err.code === "AUTHORIZED_KEYS_NOT_FOUND" || err.code === "CORRUPT_AUTHORIZED_KEYS") {
+        throw gateError(err.code, err.message);
+      }
+      throw err;
     }
   }
   if (Array.isArray(review.approval_blockers) && review.approval_blockers.length > 0) {
