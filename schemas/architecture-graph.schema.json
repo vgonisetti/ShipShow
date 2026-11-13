@@ -110,6 +110,31 @@
           "message": { "type": "string" }
         }
       }
+    },
+    "github": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "repository", "pull_requests"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "repository": { "type": ["string", "null"] },
+        "pull_requests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["number", "title"],
+            "properties": {
+              "number": { "type": "integer" },
+              "title": { "type": "string" },
+              "body": { "type": "string" },
+              "labels": { "type": "array", "items": { "type": "string" } },
+              "author": { "type": "string" },
+              "merged_at": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {

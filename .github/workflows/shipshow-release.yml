@@ -1,0 +1,122 @@
+name: ShipShow Release Pipeline
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to analyze (defaults to latest tag)'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release-marketing:
+    name: Generate Release Marketing Video Assets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository with full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: 'npm'
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Environment Diagnostics
+        run: npx shipshow doctor
+
+      - name: Determine Release Ref Range
+        id: range
+        run: |
+          TARGET_TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "Target tag: ${TARGET_TAG}"
+          
+          # Find preceding tag
+          PREV_TAG=$(git describe --tags --abbrev=0 "${TARGET_TAG}^" 2>/dev/null || echo "")
+          if [ -z "$PREV_TAG" ]; then
+            # If no previous tag, use root commit
+            PREV_TAG=$(git rev-list --max-parents=0 HEAD | head -n 1)
+            echo "No prior tag found. Using root commit: ${PREV_TAG}"
+          else
+            echo "Found previous tag: ${PREV_TAG}"
+          fi
+          
+          echo "from=${PREV_TAG}" >> "$GITHUB_OUTPUT"
+          echo "to=${TARGET_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Analyze Release Diffs
+        run: |
+          mkdir -p artifacts
+          npx shipshow analyze \
+            --from "${{ steps.range.outputs.from }}" \
+            --to "${{ steps.range.outputs.to }}" \
+            --out ./artifacts/release-analysis.json
+
+      - name: Generate Candidate Storyboards & Motion Diagrams
+        run: |
+          npx shipshow map-release \
+            --from "${{ steps.range.outputs.from }}" \
+            --to "${{ steps.range.outputs.to }}" \
+            --out ./artifacts/architecture-proposals
+
+      - name: Ingest Product Evidence (if present)
+        id: evidence
+        run: |
+          if [ -d "assets/evidence" ] && [ "$(ls -A assets/evidence 2>/dev/null)" ]; then
+            echo "Evidence files found. Running ingestion..."
+            npx shipshow ingest \
+              --dir assets/evidence \
+              --out ./artifacts/evidence-manifest.json
+            echo "has_evidence=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No product evidence found in assets/evidence."
+            echo "has_evidence=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Plan Evidence-Backed Storyboard
+        if: steps.evidence.outputs.has_evidence == 'true'
+        run: |
+          npx shipshow plan \
+            --release ./artifacts/release-analysis.json \
+            --evidence ./artifacts/evidence-manifest.json \
+            --out ./artifacts/storyboard.json
+
+      - name: Verify Pre-Approved Storyboard Seals (if present)
+        run: |
+          if [ -f "storyboard.approved.json" ]; then
+            echo "Found committed pre-approved storyboard. Validating readiness gate with authorized keys..."
+            AUTH_KEYS_FLAG=""
+            if [ -f ".github/authorized_keys" ]; then
+              AUTH_KEYS_FLAG="--authorized-keys .github/authorized_keys"
+            fi
+            npx shipshow render \
+              --storyboard storyboard.approved.json \
+              --evidence-manifest ./artifacts/evidence-manifest.json \
+              --output-dir ./artifacts/render-output \
+              --skip-render \
+              $AUTH_KEYS_FLAG
+          else
+            echo "No pre-approved storyboard found. Draft artifacts generated for review."
+          fi
+
+      - name: Upload Release Marketing Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: shipshow-release-assets-${{ steps.range.outputs.to }}
+          path: ./artifacts/

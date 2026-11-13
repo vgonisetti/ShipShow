@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   ALLOWED_GIT_SUBCOMMANDS, AnalyzerError, MODULE_PATH, areaOf, categorize, classifyCommit,
-  extractPrRefs, isSensitivePath, parseArgs, parseNameStatus, parseNumstat, parseRawDiff,
+  extractPrRefs, isSensitivePath, normalizeOptions, parseArgs, parseNameStatus, parseNumstat, parseRawDiff,
   redactText, runGit, validateRefSyntax,
 } from "../../scripts/release/analyze.mjs";
 import { SCHEMA } from "../helpers/cli.mjs";
@@ -112,11 +112,18 @@ describe("git output parsers", () => {
 describe("argument validation", () => {
   it("parses --opt value and --opt=value", () => {
     assert.deepEqual(parseArgs(["--from=v1", "--to", "v2", "--allow-out-in-repo"]), { from: "v1", to: "v2", "allow-out-in-repo": true });
+    assert.deepEqual(parseArgs(["--from=v1", "--source", "github"]), { from: "v1", source: "github" });
+    assert.deepEqual(parseArgs(["--from=v1", "--source=git"]), { from: "v1", source: "git" });
   });
   it("rejects duplicates, unknown options, positionals and missing values", () => {
     for (const argv of [["--from", "a", "--from", "b"], ["--bogus"], ["x"], ["--from"], ["--from", "--to", "x"], ["--help=1"], ["--"]]) {
       assert.throws(() => parseArgs(argv), (e) => e instanceof AnalyzerError && e.exitCode === 2, JSON.stringify(argv));
     }
+  });
+  it("normalizes and validates --source", () => {
+    assert.equal(normalizeOptions({ from: "v1", source: "github" }).source, "github");
+    assert.equal(normalizeOptions({ from: "v1" }).source, "git");
+    assert.throws(() => normalizeOptions({ from: "v1", source: "gitlab" }), (e) => e.code === "INVALID_ARGUMENT");
   });
   it("rejects dangerous or malformed refs", () => {
     for (const ref of ["", "-x", "--output=x", "a b", "a\nb", "a\u0000b", "x".repeat(300)]) {

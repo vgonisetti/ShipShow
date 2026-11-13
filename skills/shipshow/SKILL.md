@@ -110,8 +110,10 @@ node bin/shipshow.mjs analyze \
   --repo <repo-dir> \
   --from <base-ref> \
   --to <target-ref> \
+  --source git \
   --out <artifacts-dir>/release-analysis.json
 ```
+- **Context sources**: `--source git` (default, local heuristics) or `--source github` (enriches features with PR metadata via `gh` CLI).
 - **Direct script alternative**: `node scripts/release/analyze.mjs ...`
 - **Fails if**: Refs do not exist, repository is corrupted, or range contains zero commits.
 - **Output**: `release-analysis.json` conforming to `schemas/release-analysis.schema.json`.
@@ -207,8 +209,10 @@ node bin/shipshow.mjs map-release \
   --from <base-ref> \
   --to HEAD \
   --format 16:9 \
+  --source git \
   --out <artifacts-dir>/diagrams
 ```
+- **Context sources**: `--source git` (default) or `--source github` (queries PRs and links them in `architecture-graph.json` and validation report).
 
 #### Approval Key Lifecycle (`rotate-key`)
 Rotate the local HMAC approval signing key with automated backup:

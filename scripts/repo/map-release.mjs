@@ -5,6 +5,7 @@
 // Usage:
 //   node scripts/repo/map-release.mjs --repo <path> --from <ref> [--to <ref>] --out <dir> [options]
 
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,6 +55,7 @@ Options:
   --caption-style <style> Caption animation style: kinetic_pop (default), karaoke_glow, subtle_clean.
   --caption-position <pos> Caption placement: lower_third (default), center.
   --bgm-track <path>      Background music audio file path, or "none" (default: assets/audio/ambient_subtle.wav).
+  --source <git|github>   Release context source: git (default) or github (queries merged PRs).
   --allow-out-in-repo     Permit --out inside the analyzed repository directory.
   --help, -h              Show this help message.
 
@@ -70,6 +72,7 @@ const VALUE_OPTIONS = new Set([
   "caption-style",
   "caption-position",
   "bgm-track",
+  "source",
 ]);
 const FLAG_OPTIONS = new Set(["allow-out-in-repo", "help", "h"]);
 
@@ -113,7 +116,92 @@ export function parseArgs(argv) {
   return raw;
 }
 
+export function resolveGitHubContext({ repoRoot, fromRef, toRef, mockPrs = null }) {
+  if (mockPrs !== null && Array.isArray(mockPrs)) {
+    return {
+      enabled: true,
+      repository: process.env.GITHUB_REPOSITORY || "mock/repo",
+      pull_requests: mockPrs.map((pr) => ({
+        number: Number(pr.number),
+        title: String(pr.title || ""),
+        body: String(pr.body || ""),
+        labels: Array.isArray(pr.labels) ? pr.labels.map((l) => (typeof l === "string" ? l : l.name || String(l))) : [],
+        author: typeof pr.author === "string" ? pr.author : (pr.author?.login || ""),
+        merged_at: pr.merged_at ?? pr.mergedAt ?? null,
+      })),
+    };
+  }
+
+  let repoSlug = process.env.GITHUB_REPOSITORY || null;
+  if (!repoSlug) {
+    try {
+      const gitRemote = spawnSync("git", ["config", "--get", "remote.origin.url"], {
+        cwd: repoRoot,
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      if (gitRemote.status === 0 && gitRemote.stdout.trim()) {
+        const url = gitRemote.stdout.trim();
+        const m = url.match(/github\.com[:/]([^/]+)\/([^/.]+?)(?:\.git)?$/i);
+        if (m) repoSlug = `${m[1]}/${m[2]}`;
+      }
+    } catch {
+      // Ignore git errors
+    }
+  }
+
+  try {
+    const ghRes = spawnSync(
+      "gh",
+      ["pr", "list", "--state", "merged", "--json", "number,title,body,labels,author,mergedAt", "--limit", "100"],
+      {
+        cwd: repoRoot,
+        encoding: "utf8",
+        windowsHide: true,
+      }
+    );
+    if (ghRes.status === 0 && ghRes.stdout.trim()) {
+      const rawPrs = JSON.parse(ghRes.stdout);
+      if (Array.isArray(rawPrs)) {
+        const prs = rawPrs.map((pr) => ({
+          number: Number(pr.number),
+          title: String(pr.title || ""),
+          body: String(pr.body || ""),
+          labels: Array.isArray(pr.labels) ? pr.labels.map((l) => (typeof l === "string" ? l : l.name || String(l))) : [],
+          author: typeof pr.author === "string" ? pr.author : (pr.author?.login || ""),
+          merged_at: pr.mergedAt ?? pr.merged_at ?? null,
+        }));
+        return {
+          enabled: true,
+          repository: repoSlug,
+          pull_requests: prs,
+        };
+      }
+    }
+  } catch {
+    // gh not found or offline
+  }
+
+  return {
+    enabled: false,
+    repository: repoSlug,
+    pull_requests: [],
+  };
+}
+
 export function generateValidationReportMarkdown(graph, proposals) {
+  let githubSection = "";
+  if (graph.github) {
+    if (graph.github.enabled && graph.github.pull_requests.length > 0) {
+      const prRows = graph.github.pull_requests
+        .map((pr) => `| #${pr.number} | ${pr.title} | ${pr.author} | ${pr.labels.join(", ") || "-"} | ${pr.merged_at || "-"} |`)
+        .join("\n");
+      githubSection = `\n## GitHub Context & Pull Requests (${graph.github.pull_requests.length} Merged)\n- **Repository**: \`${graph.github.repository || "unknown"}\`\n\n| PR # | Title | Author | Labels | Merged At |\n|---|---|---|---|---|\n${prRows}\n`;
+    } else {
+      githubSection = `\n## GitHub Context\n- **Status**: ${graph.github.enabled ? "No merged PRs found" : "Offline / Unavailable (git local heuristics used)"}\n`;
+    }
+  }
+
   return `# Architecture & Release Mapping Report
 
 ## Repository Overview
@@ -148,7 +236,7 @@ ${graph.ambiguities.length === 0 ? "No ambiguous bindings detected." : graph.amb
 
 ## Unsupported Files (${graph.unsupported_files.length})
 ${graph.unsupported_files.length === 0 ? "No unsupported files encountered." : graph.unsupported_files.map((u) => `- \`${u.path}\`: ${u.reason}`).join("\n")}
-
+${githubSection}
 ---
 *Note: Draft storyboard generated with status \`pending_review\`. Human review is required before approval or video rendering.*
 `;
@@ -171,6 +259,11 @@ export function runMapRelease(rawArgs = process.argv.slice(2)) {
   const repoDir = path.resolve(args.repo || ".");
   if (!existsSync(repoDir)) {
     throw dataError("REPO_NOT_FOUND", `Repository directory not found: "${repoDir}".`);
+  }
+
+  const source = args.source || "git";
+  if (!["git", "github"].includes(source)) {
+    throw usageError("INVALID_ARGUMENT", `Option --source must be "git" or "github".`);
   }
 
   const outDir = path.resolve(args.out);
@@ -223,6 +316,15 @@ export function runMapRelease(rawArgs = process.argv.slice(2)) {
     fromRef: args.from,
     toRef: args.to || "HEAD",
   });
+
+  if (source === "github" || args._mockPrs) {
+    graph.github = resolveGitHubContext({
+      repoRoot: repoDir,
+      fromRef: args.from,
+      toRef: args.to || "HEAD",
+      mockPrs: args._mockPrs || null,
+    });
+  }
 
   // 2. Generate diagram proposals
   const proposals = {

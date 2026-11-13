@@ -43,6 +43,7 @@ Options:
   --allow-out-in-repo     Permit --out inside the analyzed working tree (default: refused).
   --max-commits <n>       Maximum commits listed in detail (default 1000, max 100000).
   --max-files <n>         Maximum files listed in detail (default 5000, max 1000000).
+  --source <git|github>   Context source: git (default) or github (enriches candidate features via PRs).
   --help                  Show this help.
 
 Exit codes: 0 ok, 1 internal error, 2 invalid arguments, 3 git/environment error.
@@ -52,7 +53,7 @@ Exit codes: 0 ok, 1 internal error, 2 invalid arguments, 3 git/environment error
 // Argument parsing and validation
 // ---------------------------------------------------------------------------------------------
 
-const VALUE_OPTIONS = new Set(["from", "to", "repo", "out", "max-commits", "max-files"]);
+const VALUE_OPTIONS = new Set(["from", "to", "repo", "out", "max-commits", "max-files", "source"]);
 const FLAG_OPTIONS = new Set(["allow-out-in-repo", "help"]);
 
 export function parseArgs(argv) {
@@ -103,6 +104,10 @@ export function validateRefSyntax(name, ref) {
 export function normalizeOptions(raw) {
   if (raw.help) return { help: true };
   if (raw.from === undefined) throw usageError("INVALID_ARGUMENT", "--from is required.");
+  const source = raw.source ?? "git";
+  if (!["git", "github"].includes(source)) {
+    throw usageError("INVALID_ARGUMENT", '--source must be "git" or "github".');
+  }
   return {
     help: false,
     from: validateRefSyntax("from", raw.from),
@@ -112,6 +117,8 @@ export function normalizeOptions(raw) {
     allowOutInRepo: raw["allow-out-in-repo"] === true,
     maxCommits: raw["max-commits"] === undefined ? 1000 : parseBoundedInt("max-commits", raw["max-commits"], 1, 100000),
     maxFiles: raw["max-files"] === undefined ? 5000 : parseBoundedInt("max-files", raw["max-files"], 1, 1000000),
+    source,
+    mockPrs: raw._mockPrs ?? null,
   };
 }
 
@@ -477,7 +484,7 @@ function emptyCounts(keys) {
 }
 
 export function analyze(options) {
-  const { from, to = "HEAD", repo, maxCommits = 1000, maxFiles = 5000 } = options;
+  const { from, to = "HEAD", repo, maxCommits = 1000, maxFiles = 5000, source = "git", mockPrs = null } = options;
   checkGitVersion();
   const info = inspectRepo(repo);
   const warnings = [];
@@ -488,6 +495,31 @@ export function analyze(options) {
     redactionCount += r.count;
     return r.text;
   };
+
+  const prMap = new Map();
+  if (source === "github") {
+    if (mockPrs && Array.isArray(mockPrs)) {
+      for (const pr of mockPrs) prMap.set(Number(pr.number), pr);
+    } else {
+      try {
+        const ghRes = spawnSync(
+          "gh",
+          ["pr", "list", "--state", "merged", "--json", "number,title,body,labels,author,mergedAt", "--limit", "100"],
+          { cwd: repo, encoding: "utf8", windowsHide: true }
+        );
+        if (ghRes.status === 0 && ghRes.stdout.trim()) {
+          const list = JSON.parse(ghRes.stdout);
+          if (Array.isArray(list)) {
+            for (const pr of list) prMap.set(Number(pr.number), pr);
+          }
+        } else {
+          warn("github_context_unavailable", "warning", "GitHub PR context could not be retrieved via gh CLI; using local git heuristics.");
+        }
+      } catch {
+        warn("github_context_unavailable", "warning", "GitHub PR context could not be retrieved; using local git heuristics.");
+      }
+    }
+  }
 
   const fromSha = resolveCommit(repo, "from", from, info.shallow);
   const toSha = resolveCommit(repo, "to", to, info.shallow);
@@ -609,6 +641,37 @@ export function analyze(options) {
   }
 
   // Per-commit files, classification, candidate features
+  const commitPrMap = new Map();
+  for (const c of commits) {
+    commitPrMap.set(c.sha, extractPrRefs(c.subject, c.body));
+  }
+
+  // When source is github, propagate PR refs from merge commits to merged branch commits
+  if (source === "github") {
+    for (const c of commits) {
+      if (c.parents.length > 1) {
+        const parentPrs = commitPrMap.get(c.sha) || [];
+        if (parentPrs.length > 0) {
+          const queue = c.parents.slice(1);
+          const visited = new Set();
+          while (queue.length > 0) {
+            const sha = queue.shift();
+            if (!sha || visited.has(sha) || sha === baseSha) continue;
+            visited.add(sha);
+            const branchPrs = commitPrMap.get(sha);
+            if (branchPrs) {
+              for (const pr of parentPrs) {
+                if (!branchPrs.includes(pr)) branchPrs.push(pr);
+              }
+              const parentCommit = commits.find((x) => x.sha === sha);
+              if (parentCommit) queue.push(...parentCommit.parents);
+            }
+          }
+        }
+      }
+    }
+  }
+
   const outCommits = [];
   const candidates = [];
   for (const c of commits) {
@@ -622,8 +685,21 @@ export function analyze(options) {
       }
       commitFiles.sort((a, b) => compareStrings(a.path, b.path));
     }
-    const cls = classifyCommit({ subject: c.subject, isMerge, files: commitFiles });
-    const prRefs = extractPrRefs(c.subject, c.body);
+    let cls = classifyCommit({ subject: c.subject, isMerge, files: commitFiles });
+    const prRefs = (commitPrMap.get(c.sha) || extractPrRefs(c.subject, c.body)).slice(0, 5).sort((a, b) => a - b);
+
+    if (source === "github" && prRefs.length > 0) {
+      for (const prNum of prRefs) {
+        const pr = prMap.get(prNum);
+        if (pr && pr.title) {
+          const prCls = classifyCommit({ subject: pr.title, isMerge: false, files: commitFiles });
+          if (prCls.classification === "feature" && cls.classification !== "feature") {
+            cls = prCls;
+            break;
+          }
+        }
+      }
+    }
     outCommits.push({
       sha: c.sha,
       parents: c.parents,

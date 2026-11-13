@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
+import { analyze } from "../../scripts/release/analyze.mjs";
 import { analyzeOk } from "../helpers/cli.mjs";
 import { buildReleaseRepo, createRepo } from "../helpers/git-fixture.mjs";
 
@@ -209,5 +210,36 @@ describe("merge commits and diverged refs", () => {
     assert.equal(a.range.base_sha, repo.git("rev-parse", "base"));
     assert.equal(a.range.commit_count, 1);
     assert.deepEqual(a.files.map((f) => f.path), ["src/widget.js"]);
+  });
+
+  it("handles --source github with offline fallback conforming to schema", () => {
+    const a = analyzeOk(repo.dir, "--from", "base", "--source", "github");
+    assert.equal(a.range.commit_count, 3);
+    assert.ok(Array.isArray(a.candidate_features));
+    // When offline / gh fails, warning is captured cleanly
+    if (a.warnings.some((w) => w.code === "github_context_unavailable")) {
+      const warn = a.warnings.find((w) => w.code === "github_context_unavailable");
+      assert.equal(warn.severity, "warning");
+    }
+  });
+
+  it("enriches candidate features via PR titles when mockPrs provided", () => {
+    const mockPrs = [
+      {
+        number: 7,
+        title: "feat(widget): interactive widget component (#7)",
+        body: "Detailed PR description",
+      },
+    ];
+    const a = analyze({
+      repo: repo.dir,
+      from: "base",
+      source: "github",
+      mockPrs,
+    });
+    assert.equal(a.range.commit_count, 3);
+    const widgetCand = a.candidate_features.find((cf) => cf.pr_refs.includes(7));
+    assert.ok(widgetCand, "found candidate feature linked to PR #7");
+    assert.ok(widgetCand.title.includes("widget"));
   });
 });

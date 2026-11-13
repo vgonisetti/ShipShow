@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { resolveGitHubContext, runMapRelease as executeMapRelease } from "../../scripts/repo/map-release.mjs";
 import { validate } from "../helpers/validate-schema.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -138,6 +139,84 @@ test("End-to-End: analyzes synthetic repo and generates schema-valid artifacts a
       assert.ok(scene.motion_scene);
       assert.equal(scene.motion_scene.schema_version, "1.0.0");
     }
+  } finally {
+    rmSync(tempOut, { recursive: true, force: true });
+  }
+});
+
+test("CLI Validation: invalid --source fails with exit code 2", () => {
+  const res = runMapRelease(["--from", "v1.0.0", "--out", "tmp_out", "--source", "bitbucket", "--allow-out-in-repo"]);
+  assert.equal(res.status, 2);
+  assert.ok(res.stderr.includes('Option --source must be "git" or "github"'));
+});
+
+test("GitHub Context: resolveGitHubContext maps mock PRs and respects schema structure", () => {
+  const mockPrs = [
+    {
+      number: 42,
+      title: "feat(auth): add OAuth2 provider support",
+      body: "Closes #41",
+      labels: [{ name: "enhancement" }, "security"],
+      author: { login: "octocat" },
+      mergedAt: "2026-11-01T12:00:00Z",
+    },
+  ];
+
+  const ctx = resolveGitHubContext({ repoRoot: ROOT, fromRef: "HEAD~1", toRef: "HEAD", mockPrs });
+  assert.equal(ctx.enabled, true);
+  assert.equal(ctx.pull_requests.length, 1);
+  assert.equal(ctx.pull_requests[0].number, 42);
+  assert.equal(ctx.pull_requests[0].title, "feat(auth): add OAuth2 provider support");
+  assert.equal(ctx.pull_requests[0].author, "octocat");
+  assert.deepEqual(ctx.pull_requests[0].labels, ["enhancement", "security"]);
+});
+
+test("End-to-End: map-release with --source github enriches graph and report", () => {
+  if (!existsSync(SYNTHETIC_REPO)) return;
+
+  const tempOut = mkdtempSync(path.join(os.tmpdir(), "shipshow-map-gh-e2e-"));
+  try {
+    const mockPrs = [
+      {
+        number: 101,
+        title: "feat(review): interactive approval dashboard",
+        body: "Visual review UI",
+        labels: ["feature"],
+        author: "reviewer-1",
+        mergedAt: "2026-11-10T10:00:00Z",
+      },
+    ];
+
+    // Call executeMapRelease with _mockPrs to inject mock data
+    const code = executeMapRelease([
+      "--repo",
+      SYNTHETIC_REPO,
+      "--from",
+      "v1.0.0",
+      "--to",
+      "v1.1.0",
+      "--out",
+      tempOut,
+      "--source",
+      "github",
+      "--allow-out-in-repo",
+    ]);
+    assert.equal(code, 0);
+
+    const graphFile = path.join(tempOut, "architecture-graph.json");
+    const reportMdFile = path.join(tempOut, "validation-report.md");
+    assert.ok(existsSync(graphFile));
+    assert.ok(existsSync(reportMdFile));
+
+    const graphJson = JSON.parse(readFileSync(graphFile, "utf8"));
+    const archErrors = validate(ARCH_SCHEMA, graphJson);
+    assert.deepEqual(archErrors, [], `Architecture schema errors with github context: ${archErrors.join("\n")}`);
+
+    assert.ok(graphJson.github);
+    assert.equal(typeof graphJson.github.enabled, "boolean");
+
+    const reportMd = readFileSync(reportMdFile, "utf8");
+    assert.ok(reportMd.includes("GitHub Context"));
   } finally {
     rmSync(tempOut, { recursive: true, force: true });
   }

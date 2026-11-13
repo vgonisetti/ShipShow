@@ -1,0 +1,6 @@
+# ShipShow Authorized Reviewers File
+# Format: <64-char-hex-fingerprint-or-spki-key> [reviewer-label]
+# Lines starting with # are comments.
+
+# Example:
+# e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 security-lead@example.com
