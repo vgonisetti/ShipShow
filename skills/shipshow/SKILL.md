@@ -45,6 +45,7 @@ shipshow <command> [options]
 Available subcommands:
 - `doctor`: Inspect local dependencies and environment readiness.
 - `analyze`: Analyze Git repository commits between refs and identify candidate features.
+- `capture`: Capture automated screenshots and recordings of web application routes with companion metadata.
 - `ingest`: Catalogue and verify genuine product screenshots and screen recordings.
 - `plan`: Generate a reviewable storyboard combining release analysis and evidence (`--timing-policy warn|expand|strict`).
 - `review`: Launch local visual review UI to inspect scenes, evidence, claims, and cryptographically approve (`--reviewer <id>`, `--open`).

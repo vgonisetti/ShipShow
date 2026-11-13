@@ -73,6 +73,7 @@ ShipShow exposes all core capabilities through `node bin/shipshow.mjs <command>`
 |---|---|
 | `doctor` | Check dependencies, tools, schemas, and free disk space |
 | `analyze` | Analyze Git repository commits between refs |
+| `capture` | Automated screenshot and recording capture from web application routes |
 | `ingest` | Catalogue and hash genuine evidence screenshots/recordings |
 | `plan` | Generate a structured, evidence-grounded storyboard |
 | `map-release` | Analyze repository architecture and propose candidate diagrams |
@@ -96,12 +97,21 @@ node bin/shipshow.mjs analyze \
   --out /tmp/release-analysis.json
 ```
 
-### 2. Ingest Genuine Screenshots or Recordings
-Scan a designated evidence directory and create a versioned evidence manifest:
+### 2. Capture or Ingest Genuine Product Evidence
+
+Automate screenshot capture directly from your running web app:
+```bash
+node bin/shipshow.mjs capture \
+  --url http://localhost:3000 \
+  --routes /,/dashboard,/settings \
+  --out /tmp/evidence
+```
+
+Or scan an existing evidence directory to generate a cryptographic manifest:
 ```bash
 node bin/shipshow.mjs ingest \
-  --dir path/to/evidence \
-  --meta path/to/evidence/metadata.json \
+  --dir /tmp/evidence \
+  --meta /tmp/evidence/metadata.json \
   --out /tmp/evidence-manifest.json
 ```
 
@@ -225,7 +235,7 @@ Run the full regression test suite across all modules:
 ```bash
 npm test
 ```
-All **347 tests** across 24 suites pass cleanly without external network calls.
+All **352 tests** across 24 suites pass cleanly without external network calls.
 
 ---
 

@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { main as runDoctor } from "../scripts/doctor.mjs";
 import { main as runAnalyze } from "../scripts/release/analyze.mjs";
 import { main as runIngest } from "../scripts/evidence/ingest.mjs";
+import { main as runCapture } from "../scripts/evidence/capture.mjs";
 import { main as runPlan } from "../scripts/storyboard/plan.mjs";
 import { main as runVoiceover } from "../scripts/render/narration.mjs";
 import { main as runRender } from "../scripts/render/adapter.mjs";
@@ -38,6 +39,7 @@ export const VERSION = "0.1.0";
 export const COMMANDS = Object.freeze({
   DOCTOR: "doctor",
   ANALYZE: "analyze",
+  CAPTURE: "capture",
   INGEST: "ingest",
   PLAN: "plan",
   APPROVE: "approve",
@@ -58,6 +60,7 @@ Usage: shipshow <command> [options]
 Core Commands:
   doctor       Check local dependencies and environment readiness
   analyze      Analyze Git repository commits between refs
+  capture      Capture automated screenshots/recordings of web application routes
   ingest       Catalogue and verify genuine product evidence files
   plan         Generate a structured, evidence-grounded storyboard (--timing-policy warn|expand|strict)
   approve      Approve a clean storyboard for rendering
@@ -136,6 +139,9 @@ export function routeCommand(argv = process.argv.slice(2)) {
 
     case COMMANDS.ANALYZE:
       return runAnalyze(normalizeSubcommandArgs(cmd, subArgs));
+
+    case COMMANDS.CAPTURE:
+      return runCapture(subArgs);
 
     case COMMANDS.INGEST:
       return runIngest(normalizeSubcommandArgs(cmd, subArgs));
